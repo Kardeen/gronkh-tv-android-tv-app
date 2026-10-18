@@ -1,5 +1,8 @@
 package dev.hans.gronkhtv.data.api
 
+import dev.hans.gronkhtv.data.AuthStore
+import dev.hans.gronkhtv.data.CanPeekCookies
+import dev.hans.gronkhtv.data.model.Channel
 import dev.hans.gronkhtv.data.model.PagedCategories
 import dev.hans.gronkhtv.data.model.PagedVideos
 import dev.hans.gronkhtv.data.model.TagListResponse
@@ -10,13 +13,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 object GronkhApi {
@@ -47,7 +56,31 @@ object GronkhApi {
                     .build()
             )
         }
+        .cookieJar(DeferredCookieJar { attachedCookieJar })
         .build()
+
+    // ---- Cookie-Anmeldung (Sanctum SPA-Cookie-Auth) ----
+
+    /**
+     * Delegierter CookieJar: bis zur Anmeldung leer, danach reicht er an den
+     * angesetellten persistenzen Jar des AuthStore durch (per attachCookieJar).
+     */
+    @Volatile
+    private var attachedCookieJar: CookieJar? = null
+
+    /** Nachtraegliches Einhaengen des persistenten Jars (passiert am App-Start). */
+    fun attachCookieJar(jar: CookieJar) {
+        attachedCookieJar = jar
+    }
+
+    private class DeferredCookieJar(private val provider: () -> CookieJar?) : CookieJar {
+        override fun saveFromResponse(url: HttpUrl, cookies: List<okhttp3.Cookie>) {
+            provider()?.saveFromResponse(url, cookies)
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<okhttp3.Cookie> =
+            provider()?.loadForRequest(url) ?: emptyList()
+    }
 
     // ---- roher HTTP-Kern mit Retry ----
 
@@ -80,6 +113,40 @@ object GronkhApi {
             }
         }
         throw lastError ?: IOException("Anfrage fehlgeschlagen: ${request.url}")
+    }
+
+    // ---- roher Auth-Kern (ohne Retry, ohne JSON-Validierung) ----
+
+    /**
+     * Auth-Endpunkte brauchen den HTTP-Status unverpackt (202 = 2FA noetig,
+     * 419 = CSRF-Mismatch, 429 = Rate-Limit) – deshalb hier kein Retry und
+     * keine HTML/JSON-Heuristik. Der Call darf NICHT wie die Daten-Endpunkte
+     * wiederholt werden: 429 bedeutet Fuehn-Sekunden-Cooldown, und ein
+     * Wiederholungslauf der falschen Zugangsdaten wuerde das Rate-Limit
+     * sofort wieder triggern.
+     */
+    private suspend fun authRaw(request: Request): Pair<Int, String> = withContext(Dispatchers.IO) {
+        client.newCall(request).execute().use { response ->
+            Pair(response.code, response.body?.string().orEmpty())
+        }
+    }
+
+    /**
+     * Sanctum-Tanz: CSRF-Cookies holen; der danach gesetzte XSRF-TOKEN-Cookie
+     * ist URL-kodiert, im Header muss er dekodiert eingehen (macht der Browser
+     * genauso). Wichtig: Origin wird auf den Auth-Endpunkten benoetigt
+     * (Sanctum stateful-Pruefung), Referer weiterhin NICHT senden - der
+     * Server blockiert Referer-POSTs (siehe httpCall-Doku).
+     */
+    private suspend fun fetchCsrfCookie(): Int {
+        val (code, _) = authRaw(Request.Builder().url("$BASE/csrf-cookie").get().build())
+        return code
+    }
+
+    private fun xsrfHeaderValue(): String? {
+        val raw = (attachedCookieJar as? CanPeekCookies)?.peek(AuthStore.COOKIE_XSRF)
+            ?: return null
+        return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: raw
     }
 
     // ---- Endpoints ----
@@ -152,7 +219,111 @@ object GronkhApi {
      * Rohtext-Download (z. B. Sprite-Preview-VTT fuer die Scrub-Vorschau im Player).
      */
     suspend fun fetchText(url: String): String = httpGet(url)
+
+    // ---- Anmeldung ----
+
+    /**
+     * E-Mail/Passwort-Login. Ablauf:
+     *  1. GET /csrf-cookie  (204, setzt XSRF-TOKEN + copycat-session)
+     *  2. POST /auth {login, password, "2fa_code"?} mit X-XSRF-TOKEN + Origin
+     *     - 204  -> angemeldet; danach /users/self zum Account-Nachladen
+     *     - 202  -> Zwei-Faktor-Code noetig (zweiter Aufruf mit Code)
+     *     - 429  -> Rate-Limit; Server-Cooldown ist 5 Sekunden
+     *     - 419  -> CSRF-Mismatch; EIN Wiederholversuch mit frischen Cookies
+     *  Origin ist Pflicht auf den Auth-Endpunkten, Referer verboten.
+     */
+    suspend fun login(loginName: String, password: String, twoFactorCode: String? = null): LoginResult {
+        val payload = buildJsonObject {
+            put("login", loginName)
+            put("password", password)
+            if (!twoFactorCode.isNullOrBlank()) put("2fa_code", twoFactorCode.trim())
+        }.toString()
+
+        repeat(2) { attempt ->
+            val csrfCode = runCatching { fetchCsrfCookie() }.getOrDefault(-1)
+            if (csrfCode != 204) {
+                if (attempt == 0) return@repeat
+                return LoginResult.Rejected(csrfCode)
+            }
+            val xsrf = xsrfHeaderValue() ?: return LoginResult.Rejected(0)
+            val post = Request.Builder().url("$BASE/auth")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("X-XSRF-TOKEN", xsrf)
+                .header("Origin", "https://gronkh.tv")
+                .build()
+            val step = runCatching { authRaw(post) }.getOrNull()
+            if (step == null) {
+                if (attempt == 0) return@repeat
+                return LoginResult.Error("Login-Anfrage fehlgeschlagen (Netzwerk)")
+            }
+            val (code, _) = step
+            if (code == 419 && attempt == 0) return@repeat // CSRF-Kapriole: frischer Versuch
+            return when (code) {
+                204 -> {
+                    val probe = selfProbe()
+                    if (probe.code == 200 && probe.user != null) LoginResult.Success(probe.user)
+                    else LoginResult.Rejected(probe.code)
+                }
+                202 -> LoginResult.NeedCode
+                else -> LoginResult.Rejected(code)
+            }
+        }
+        return LoginResult.Error("Login fehlgeschlagen (Unerreichbares Ende)")
+    }
+
+    /**
+     * Angemeldeten Account nachladen; null, wenn nicht angemeldet oder das
+     * Backend streikt. Tolerantes Parsen: {"data": {...}} oder {...}.
+     */
+    suspend fun selfProbe(): SelfProbe {
+        val step = runCatching {
+            authRaw(Request.Builder().url("$BASE/users/self").get().build())
+        }.getOrNull() ?: return SelfProbe(-1, null)
+        val (code, body) = step
+        if (code != 200) return SelfProbe(code, null)
+        val user = runCatching {
+            val root = json.parseToJsonElement(body).jsonObject
+            val node = (root["data"] as? JsonObject) ?: root
+            json.decodeFromJsonElement<Channel>(node)
+        }.getOrNull()
+        return SelfProbe(code, user)
+    }
+
+    /**
+     * Abmeldung: POST /auth/logout (braucht ebenfalls CSRF+Origin); danach
+     * leert der Aufrufer lokal CookieJar/Account.
+     */
+    suspend fun logout(): Boolean {
+        val csrfCode = runCatching { fetchCsrfCookie() }.getOrDefault(-1)
+        if (csrfCode != 204) return false
+        val xsrf = xsrfHeaderValue() ?: return false
+        val post = Request.Builder().url("$BASE/auth/logout")
+            .post("".toRequestBody())
+            .header("X-XSRF-TOKEN", xsrf)
+            .header("Origin", "https://gronkh.tv")
+            .build()
+        val result = runCatching { authRaw(post) }.getOrNull() ?: return false
+        val (code, _) = result
+        return code == 200 || code == 204
+    }
 }
+
+sealed interface LoginResult {
+    /** Angemeldet; enthaelt den nachgeladenen Account. */
+    data class Success(val user: Channel) : LoginResult
+
+    /** HTTP 202: Zwei-Faktor-Code erforderlich (zweiter login()-Aufruf mit Code). */
+    object NeedCode : LoginResult
+
+    /** Abgelehnt: 429 Rate-Limit (5 s Cooldown), 419 CSRF, 400/401 Zugangsdaten. */
+    data class Rejected(val code: Int) : LoginResult
+
+    /** Netz-/Protokollfehler (keine Status-Antwort vom Backend). */
+    data class Error(val message: String) : LoginResult
+}
+
+/** Ergebnis von /users/self inklusive HTTP-Code (200 = angemeldet). */
+data class SelfProbe(val code: Int, val user: Channel? = null)
 
 enum class DiscoveryKind(val path: String) {
     NEWEST("newest"),

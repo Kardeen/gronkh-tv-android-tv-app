@@ -38,6 +38,7 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import dev.hans.gronkhtv.data.AuthStore
 import dev.hans.gronkhtv.data.ProgressEntry
 import dev.hans.gronkhtv.data.ProgressStore
 import dev.hans.gronkhtv.data.api.DiscoveryKind
@@ -62,9 +63,11 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenLogin: () -> Unit,
     onOpenVideo: (Video) -> Unit,
     onPlayVideo: (uuid: String, episode: Int, startMs: Long) -> Unit,
     progressStore: ProgressStore,
+    authStore: AuthStore,
 ) {
     var state by remember { mutableStateOf(HomeUiState()) }
     var resumeEntries by remember { mutableStateOf<List<ProgressEntry>>(emptyList()) }
@@ -107,6 +110,12 @@ fun HomeScreen(
                 Button(onClick = onOpenSearch) { Text("Suche") }
                 Button(onClick = onOpenCategories) { Text("Kategorien") }
                 Button(onClick = onOpenSettings) { Text("Einstellungen") }
+                // Anmeldungseinstieg in der Leiste: ausgeloggt der Button,
+                // sonst der Account-Name (Klick fuehrt zur Anmeldung bzw.
+                // zur Konto-Verwaltung).
+                Button(onClick = onOpenLogin) {
+                    Text(authStore.account?.displayname ?: "Anmelden")
+                }
             }
         }
 

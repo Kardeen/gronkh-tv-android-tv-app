@@ -149,6 +149,17 @@ data class PagedCategories(
     val meta: PaginationMeta = PaginationMeta(),
 )
 
+/**
+ * Antwort von /users/self. Das User-Objekt im Backend teilt viele Felder
+ * mit Channel (id/login/displayname/urls.avatar) - wir parsen es deshalb
+ * tolerant: siehe GronkhApi.selfProbe(), das je nach Verschachtelung entweder
+ * das data-Objekt oder das Root-Objekt direkt in Channel dekodiert.
+ */
+@Serializable
+data class SelfResponse(
+    val data: Channel? = null,
+)
+
 @Serializable
 data class SearchRequest(
     val query: String? = null,

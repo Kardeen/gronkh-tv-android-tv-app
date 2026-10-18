@@ -15,15 +15,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
+import dev.hans.gronkhtv.data.AuthStore
 import dev.hans.gronkhtv.data.SettingsStore
+import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import kotlinx.coroutines.launch
 
@@ -32,12 +38,20 @@ import kotlinx.coroutines.launch
  * Spieler abstellt, wenn die App auf langsamer Hardware zu kaempfen hat.
  *
  * Aktuell:
+ *  - Konto (Anmelden/Abmelden; bei eingeloggt Account-Name)
  *  - Vorschaubild beim Spulen an/aus (Sprite-Sheet im Player)
  */
 @Composable
-fun SettingsScreen(settingsStore: SettingsStore) {
+fun SettingsScreen(
+    settingsStore: SettingsStore,
+    authStore: AuthStore,
+    onOpenLogin: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val scrubPreview by settingsStore.scrubPreview.collectAsState(initial = true)
+    val account = authStore.account
+    var logoutBusy by remember { mutableStateOf(false) }
+    var logoutError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -55,6 +69,64 @@ fun SettingsScreen(settingsStore: SettingsStore) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        // Konto-Sektion: ausgeloggt ein Anmeldungs-Button, sonst Name plus Abmelden.
+        Button(
+            onClick = {
+                if (account == null) {
+                    onOpenLogin()
+                } else {
+                    scope.launch {
+                        logoutBusy = true
+                        logoutError = null
+                        val ok = runCatching { GronkhApi.logout() }.getOrDefault(false)
+                        logoutBusy = false
+                        if (ok) authStore.clearAuth() else logoutError = "Abmeldung beim Backend fehlgeschlagen (lokal bleibt die Session)."
+                    }
+                }
+            },
+            enabled = !logoutBusy,
+            modifier = Modifier.width(640.dp).height(88.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (account == null) "Konto: nicht angemeldet" else "Konto: ${account.displayname}",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = if (account == null)
+                            "Zum Anmelden mit E-Mail und Passwort (per D-Pad tippen)."
+                        else
+                            "Session im Backend beenden und ausloggen.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.size(16.dp))
+                Text(
+                    text = if (account == null) "Anmelden" else "Abmelden",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.size(12.dp))
+                // Zustands-LED: gruen = angemeldet, grau = ausgeloggt
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (account != null) GronkhGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
+        }
+        logoutError?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
 
         // Feste Breite: der tv-Button skaliert beim Fokus (1.05x) - ein
         // fillMaxWidth-Button wuerde ueber den Screenrand hinausragen.
