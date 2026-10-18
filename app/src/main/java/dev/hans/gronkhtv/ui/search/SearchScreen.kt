@@ -146,6 +146,7 @@ fun SearchScreen(
                     loaderKey = query.trim(),
                     loader = { page -> GronkhApi.search(query = query.trim(), page = page) },
                     onVideoClick = onOpenVideo,
+                    columns = 2,
                     modifier = Modifier.weight(1f),
                 )
             }

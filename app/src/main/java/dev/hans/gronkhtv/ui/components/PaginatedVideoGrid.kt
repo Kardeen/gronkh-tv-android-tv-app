@@ -39,6 +39,7 @@ fun PaginatedVideoGrid(
     loader: suspend (page: Int) -> PagedVideos,
     onVideoClick: (Video) -> Unit,
     modifier: Modifier = Modifier,
+    columns: Int = 4,
     header: (@Composable () -> Unit)? = null,
 ) {
     var videos by remember(loaderKey) { mutableStateOf<List<Video>>(emptyList()) }
@@ -107,7 +108,7 @@ fun PaginatedVideoGrid(
                     modifier = Modifier.padding(24.dp),
                 )
             else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
+                columns = GridCells.Fixed(columns),
                 state = gridState,
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -121,7 +122,7 @@ fun PaginatedVideoGrid(
                     val video = videos[index]
                     VideoCard(video = video, onClick = { onVideoClick(video) })
                 }
-                item(span = { GridItemSpan(4) }) {
+                item(span = { GridItemSpan(columns) }) {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                         contentAlignment = Alignment.Center,
