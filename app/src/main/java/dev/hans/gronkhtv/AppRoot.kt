@@ -49,6 +49,7 @@ fun AppRoot() {
 
             is SearchRoute -> SearchScreen(
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
+                onOpenCategory = { slug, title -> nav.push(CategoryVideosRoute(slug, title)) },
             )
 
             is CategoriesRoute -> CategoriesScreen(

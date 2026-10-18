@@ -37,6 +37,8 @@ import dev.hans.gronkhtv.data.model.Video
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class AggCategory(
     val slug: String,
@@ -47,12 +49,79 @@ data class AggCategory(
 
 /**
  * In-Memory-Cache, damit Kategorien nicht bei jedem Besuch neu
- * aggregiert werden muessen (die API bietet keine Kategorien-Liste –
- * wir sammeln sie aus den Kapiteln der Videos).
+ * geladen werden muessen (die Gesamtliste kommt seitenweise aus
+ * der Kategorien-Suche der API).
  */
 object CategoryCache {
     var entries: List<AggCategory>? = null
     var complete: Boolean = false
+}
+
+/**
+ * Laedt alle Kategorien ueber die Kategorien-Suche (ohne query -> Gesamtliste,
+ * 20 pro Seite) und berichtet nach jedem Chunk den aktuellen Stand. Weitere
+ * Aufrufer (z. B. die Suche) landen ueber den Mutex in derselben Auslesung
+ * statt doppelt zu laden.
+ */
+object CategoryAggregator {
+    private val mutex = Mutex()
+
+    suspend fun collect(onProgress: (entries: List<AggCategory>, percent: Int) -> Unit) {
+        mutex.withLock {
+            // Bereits vorhandene Auslesung nicht fortsetzen, sonst wuerden die
+            // Videokennungen durch erneutes Durchsuchen doppelt zaehlen.
+            CategoryCache.entries?.let { existing ->
+                onProgress(existing, if (CategoryCache.complete) 100 else 0)
+                return
+            }
+            val collected = LinkedHashMap<String, AggCategory>()
+            try {
+                supervisorScope {
+                    // Erst die Gesamtseitenzahl ermitteln, dann in Chunk parallel laden
+                    val first = GronkhApi.categorySearch(query = null, page = 1)
+                    mergePage(first, collected)
+                    val lastPage = first.meta.lastPage
+                    CategoryCache.entries = collected.values.sortedByDescending { it.videoCount }
+                    onProgress(CategoryCache.entries ?: collected.values.toList(), if (lastPage > 1) 0 else 100)
+                    chunkedPages(2..lastPage, chunkSize = 8).forEach { chunk ->
+                        chunk.map { page ->
+                            async {
+                                runCatching { GronkhApi.categorySearch(query = null, page = page) }
+                                    .onSuccess { mergePage(it, collected) }
+                            }
+                        }.awaitAll()
+                        val merged = collected.values.sortedByDescending { it.videoCount }
+                        CategoryCache.entries = merged
+                        onProgress(merged, ((chunk.max() + 1) * 100 / lastPage).coerceAtMost(100))
+                    }
+                    CategoryCache.complete = true
+                }
+            } catch (e: Exception) {
+                // Bei Fehlern zeigen wir, was bisher gesammelt wurde
+                if (collected.isNotEmpty()) {
+                    CategoryCache.entries = collected.values.sortedByDescending { it.videoCount }
+                }
+            }
+        }
+    }
+
+    private fun mergePage(paged: dev.hans.gronkhtv.data.model.PagedCategories, into: LinkedHashMap<String, AggCategory>) {
+        paged.data.forEach { category ->
+            if (category.videosCount == 0 && category.chaptersCount == 0) {
+                // Nie benutzte Kategorien (weder VODs noch Kapitel) ausblenden
+                return@forEach
+            }
+            into[category.slug] = AggCategory(
+                slug = category.slug,
+                title = category.title,
+                boxart = category.urls.boxarts?.lg ?: category.urls.boxarts?.md,
+                videoCount = category.videosCount,
+            )
+        }
+    }
+
+    private fun chunkedPages(range: IntRange, chunkSize: Int): List<List<Int>> =
+        range.chunked(chunkSize)
 }
 
 @Composable
@@ -64,33 +133,9 @@ fun CategoriesScreen(
     var progress by remember { mutableStateOf(if (CategoryCache.complete) 100 else 0) }
 
     LaunchedEffect(Unit) {
-        if (CategoryCache.entries != null) return@LaunchedEffect
-        val collected = LinkedHashMap<String, AggCategory>()
-        try {
-            supervisorScope {
-                // Erst die Gesamtseitenzahl ermitteln, dann in Chunk parallel laden
-                val first = GronkhApi.search(query = null, page = 1)
-                mergePage(first, collected)
-                categories = collected.values.sortedByDescending { it.videoCount }
-                val lastPage = first.meta.lastPage.coerceAtMost(40)
-                chunkedPages(2..lastPage, chunkSize = 8).forEach { chunk ->
-                    chunk.map { page ->
-                        async {
-                            runCatching { GronkhApi.search(query = null, page = page) }
-                                .onSuccess { mergePage(it, collected) }
-                        }
-                    }.awaitAll()
-                    categories = collected.values.sortedByDescending { it.videoCount }
-                    progress = ((chunk.max() + 1) * 100 / lastPage).coerceAtMost(100)
-                }
-                CategoryCache.entries = collected.values.sortedByDescending { it.videoCount }
-                CategoryCache.complete = true
-            }
-        } catch (e: Exception) {
-            // Bei Fehlern zeigen wir, was bisher gesammelt wurde
-            if (collected.isNotEmpty()) {
-                CategoryCache.entries = collected.values.sortedByDescending { it.videoCount }
-            }
+        CategoryAggregator.collect { entries, percent ->
+            categories = entries
+            progress = percent
         }
     }
 
@@ -102,7 +147,7 @@ fun CategoriesScreen(
             modifier = Modifier.padding(horizontal = 24.dp),
         )
         Text(
-            text = if (progress in 1..99) "Sammle Kategorien … $progress%" else "aus den Kapiteln der Videos",
+            text = if (progress in 1..99) "Sammle Kategorien … $progress%" else "aus der Kategorien-Suche",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp),
@@ -168,26 +213,6 @@ fun CategoriesScreen(
         }
     }
 }
-
-private fun mergePage(paged: dev.hans.gronkhtv.data.model.PagedVideos, into: LinkedHashMap<String, AggCategory>) {
-    paged.data.forEach { video ->
-        val slugs = video.chapters.mapNotNull { chapter ->
-            chapter.category?.takeIf { it.slug.isNotBlank() && it.title.isNotBlank() }
-        }.distinctBy { it.slug }
-        slugs.forEach { category ->
-            val existing = into[category.slug]
-            into[category.slug] = AggCategory(
-                slug = category.slug,
-                title = category.title,
-                boxart = existing?.boxart ?: category.urls.boxarts?.lg ?: category.urls.boxarts?.md,
-                videoCount = (existing?.videoCount ?: 0) + 1,
-            )
-        }
-    }
-}
-
-private fun chunkedPages(range: IntRange, chunkSize: Int): List<List<Int>> =
-    range.chunked(chunkSize)
 
 @Composable
 private fun LoadingPlaceholder() {

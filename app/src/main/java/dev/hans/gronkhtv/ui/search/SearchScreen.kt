@@ -6,27 +6,37 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.Video
+import dev.hans.gronkhtv.ui.categories.AggCategory
+import dev.hans.gronkhtv.ui.categories.CategoryAggregator
+import dev.hans.gronkhtv.ui.categories.CategoryCache
 import dev.hans.gronkhtv.ui.components.PaginatedVideoGrid
 
 private val KEYBOARD_ROWS = listOf(
@@ -43,8 +53,26 @@ private val KEYBOARD_ROWS = listOf(
  * daher tippt man hier per D-Pad.
  */
 @Composable
-fun SearchScreen(onOpenVideo: (Video) -> Unit) {
-    var query by remember { mutableStateOf("") }
+fun SearchScreen(
+    onOpenVideo: (Video) -> Unit,
+    onOpenCategory: (slug: String, title: String) -> Unit = { _, _ -> },
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var categories by remember { mutableStateOf(CategoryCache.entries) }
+
+    // Teilt sich mit dem Kategorien-Screen dieselbe Auslesung (Mutex + Cache)
+    LaunchedEffect(Unit) {
+        CategoryAggregator.collect { entries, _ -> categories = entries }
+    }
+
+    val matches = remember(query, categories) {
+        val q = query.trim()
+        if (q.isEmpty()) emptyList()
+        else categories
+            .orEmpty()
+            .filter { it.title.contains(q, ignoreCase = true) }
+            .take(5)
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(modifier = Modifier.fillMaxSize().padding(top = 24.dp)) {
@@ -103,6 +131,12 @@ fun SearchScreen(onOpenVideo: (Video) -> Unit) {
                         }
                     }
                 }
+                CategoryMatches(
+                    matches = matches,
+                    onOpenCategory = onOpenCategory,
+                    loading = CategoryCache.entries == null,
+                    modifier = Modifier.weight(1f),
+                )
             }
             PaginatedVideoGrid(
                 loaderKey = query.trim(),
@@ -110,6 +144,62 @@ fun SearchScreen(onOpenVideo: (Video) -> Unit) {
                 onVideoClick = onOpenVideo,
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+/**
+ * Kategorien-Treffer zur aktuellen Suche: Auswahl fuehrt auf die
+ * Kategorie-Seite mit allen VODs dieser Kategorie.
+ */
+@Composable
+private fun CategoryMatches(
+    matches: List<AggCategory>,
+    onOpenCategory: (slug: String, title: String) -> Unit,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (matches.isEmpty() && !loading) return
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = if (matches.isEmpty()) "Sammle Kategorien …" else "Passende Kategorien",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (matches.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                matches.forEach { category ->
+                    OutlinedButton(
+                        onClick = { onOpenCategory(category.slug, category.title) },
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = category.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${category.videoCount} Videos",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

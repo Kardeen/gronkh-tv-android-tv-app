@@ -1,5 +1,6 @@
 package dev.hans.gronkhtv.data.api
 
+import dev.hans.gronkhtv.data.model.PagedCategories
 import dev.hans.gronkhtv.data.model.PagedVideos
 import dev.hans.gronkhtv.data.model.TagListResponse
 import dev.hans.gronkhtv.data.model.Video
@@ -118,6 +119,21 @@ object GronkhApi {
         val body = httpGet("$BASE/videos/$uuid")
         return json.decodeFromString<VideoResponse>(body).data
             ?: throw IOException("Video $uuid nicht gefunden")
+    }
+
+    /**
+     * Kategorien-Suche; ohne query die Gesamtliste aller Kategorien
+     * (paginiert, 20 pro Seite, alphabetisch sortiert).
+     * Wie bei der Video-Suche ein leeres query-Feld weglassen.
+     */
+    suspend fun categorySearch(query: String?, page: Int): PagedCategories {
+        val q = query?.trim().orEmpty()
+        val payload = buildJsonObject {
+            put("page", page)
+            if (q.isNotEmpty()) put("query", q)
+        }.toString()
+        val body = httpPostJson("$BASE/categories/search", payload)
+        return json.decodeFromString<PagedCategories>(body)
     }
 
     /** Videos einer Kategorie (slug z. B. "3726-just-chatting"), paginiert. */

@@ -77,12 +77,24 @@ data class ChapterCategory(
     val title: String = "",
     val slug: String = "",
     @SerialName("twitch_id") val twitchId: String? = null,
-    val urls: ChapterCategoryUrls = ChapterCategoryUrls(),
+    val urls: CategoryUrls = CategoryUrls(),
 )
 
 @Serializable
-data class ChapterCategoryUrls(
+data class CategoryUrls(
     val boxarts: Boxarts? = null,
+)
+
+/** Kategorie aus /categories/search (Titel + Beschreibung werden gematcht). */
+@Serializable
+data class Category(
+    val id: String = "",
+    val title: String = "",
+    val slug: String = "",
+    val description: String? = null,
+    @SerialName("videos_count") val videosCount: Int = 0,
+    @SerialName("chapters_count") val chaptersCount: Int = 0,
+    val urls: CategoryUrls = CategoryUrls(),
 )
 
 @Serializable
@@ -128,6 +140,12 @@ data class PaginationMeta(
 @Serializable
 data class PagedVideos(
     val data: List<Video> = emptyList(),
+    val meta: PaginationMeta = PaginationMeta(),
+)
+
+@Serializable
+data class PagedCategories(
+    val data: List<Category> = emptyList(),
     val meta: PaginationMeta = PaginationMeta(),
 )
 
