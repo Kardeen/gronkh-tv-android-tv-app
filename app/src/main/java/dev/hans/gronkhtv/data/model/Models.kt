@@ -1,0 +1,140 @@
+package dev.hans.gronkhtv.data.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Video(
+    val id: String = "",
+    val title: String = "",
+    val description: String? = null,
+    val episode: Int = 0,
+    val season: Int? = null,
+    val views: Int = 0,
+    @SerialName("is_commenting_disabled") val isCommentingDisabled: Boolean = false,
+    @SerialName("created_at") val createdAt: String = "",
+    val meta: VideoMeta = VideoMeta(),
+    val urls: VideoUrls = VideoUrls(),
+    val channel: Channel? = null,
+    val tags: List<TagRef> = emptyList(),
+    val chapters: List<Chapter> = emptyList(),
+    @SerialName("comment_count") val commentCount: Int = 0,
+)
+
+@Serializable
+data class VideoMeta(
+    val fps: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val duration: Long = 0,
+)
+
+@Serializable
+data class VideoUrls(
+    val playlist: String = "",
+    val chat: String? = null,
+    val thumbnail: String = "",
+    val vtt: String? = null,
+    val sprites: String? = null,
+)
+
+@Serializable
+data class Channel(
+    val id: String = "",
+    val login: String = "",
+    val displayname: String = "",
+    @SerialName("is_verified") val isVerified: Boolean = false,
+    val urls: ChannelUrls = ChannelUrls(),
+)
+
+@Serializable
+data class ChannelUrls(
+    val avatar: String? = null,
+    val banner: String? = null,
+)
+
+@Serializable
+data class TagRef(
+    val id: String = "",
+    @SerialName("tag_id") val tagId: Int = 0,
+    val title: String = "",
+)
+
+@Serializable
+data class Chapter(
+    val id: String = "",
+    val title: String? = null,
+    val category: ChapterCategory? = null,
+    val duration: Long = 0,
+    @SerialName("start_offset") val startOffset: Long = 0,
+    @SerialName("end_offset") val endOffset: Long = 0,
+    val layer: Int = 0,
+)
+
+@Serializable
+data class ChapterCategory(
+    val id: String = "",
+    val title: String = "",
+    val slug: String = "",
+    @SerialName("twitch_id") val twitchId: String? = null,
+    val urls: ChapterCategoryUrls = ChapterCategoryUrls(),
+)
+
+@Serializable
+data class ChapterCategoryUrls(
+    val boxarts: Boxarts? = null,
+)
+
+@Serializable
+data class Boxarts(
+    val xs: String? = null,
+    val sm: String? = null,
+    val md: String? = null,
+    val lg: String? = null,
+    val xl: String? = null,
+    val base: String? = null,
+)
+
+@Serializable
+data class Tag(
+    val id: String = "",
+    @SerialName("tag_id") val tagId: Int = 0,
+    val title: String = "",
+)
+
+@Serializable
+data class VideoListResponse(
+    val data: List<Video> = emptyList(),
+)
+
+@Serializable
+data class VideoResponse(
+    val data: Video? = null,
+)
+
+@Serializable
+data class TagListResponse(
+    val data: List<Tag> = emptyList(),
+)
+
+@Serializable
+data class PaginationMeta(
+    @SerialName("current_page") val currentPage: Int = 1,
+    @SerialName("last_page") val lastPage: Int = 1,
+    @SerialName("per_page") val perPage: Int = 20,
+    val total: Int = 0,
+)
+
+@Serializable
+data class PagedVideos(
+    val data: List<Video> = emptyList(),
+    val meta: PaginationMeta = PaginationMeta(),
+)
+
+@Serializable
+data class SearchRequest(
+    val query: String? = null,
+    val sort: String = "date",
+    val dir: String = "desc",
+    val page: Int = 1,
+)

@@ -1,0 +1,673 @@
+package dev.hans.gronkhtv.ui.player
+
+import android.media.MediaCodecList
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.tv.material3.Button
+import dev.hans.gronkhtv.ui.components.SimpleSpinner
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import dev.hans.gronkhtv.data.ProgressEntry
+import dev.hans.gronkhtv.data.ProgressStore
+import dev.hans.gronkhtv.data.api.GronkhApi
+import dev.hans.gronkhtv.data.model.Chapter
+import dev.hans.gronkhtv.data.model.Video
+import dev.hans.gronkhtv.ui.components.ErrorBox
+import dev.hans.gronkhtv.ui.components.LoadingBox
+import dev.hans.gronkhtv.ui.theme.GronkhGreen
+import dev.hans.gronkhtv.util.formatDuration
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val SEEK_STEP_MS = 10_000L
+private const val CONTROLS_TIMEOUT_MS = 4000L
+
+/**
+ * Videoplayer mit komplett per Fernbedienung steuerbarem Overlay:
+ *  - Links/Rechts: ±10 Sekunden (Taste halten = beschleunigt weiterspringen)
+ *  - Mitte: Play/Pause
+ *  - Hoch/Runter: Bedienelemente einblenden
+ *  - Kapitelliste als Overlay
+ *  - Fortschritt wird alle 5 Sekunden gespeichert und beim Verlassen
+ */
+@Composable
+fun PlayerScreen(
+    uuid: String,
+    startMs: Long,
+    progressStore: ProgressStore,
+    onExit: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var video by remember { mutableStateOf<Video?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var buffering by remember { mutableStateOf(true) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(0L) }
+    var controlsVisible by remember { mutableStateOf(false) }
+    var controlsTick by remember { mutableStateOf(0) }
+    var chapterOverlay by remember { mutableStateOf(false) }
+    var seekFeedback by remember { mutableStateOf<String?>(null) }
+
+    val player = remember { ExoPlayer.Builder(context).build() }
+    val rootFocus = remember { FocusRequester() }
+    // Eigener Fokus-Anker je Button (0=−10s,1=Play,2=+10s,3=Kapitel,4=Qualität,5=Beenden),
+    // damit nach Re-Preparation der aktive Button wieder angewählt wird.
+    val buttonFocuses = remember { List(6) { FocusRequester() } }
+    var activeBtn by remember { mutableStateOf(1) }
+
+    fun currentDurationMs(): Long =
+        player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: durationMs
+
+    fun saveProgress() {
+        val v = video ?: return
+        val pos = player.currentPosition.coerceAtLeast(0L) / 1000
+        if (pos <= 0) return
+        val dur = currentDurationMs() / 1000
+        progressStore.saveAsync(
+            ProgressEntry(
+                episode = v.episode,
+                uuid = v.id,
+                title = v.title,
+                thumbnail = v.urls.thumbnail,
+                positionSec = pos,
+                durationSec = if (dur > 0) dur else v.meta.duration,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val target = (player.currentPosition + deltaMs)
+            .coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
+        player.seekTo(target)
+        positionMs = target
+        seekFeedback =
+            "${if (deltaMs > 0) "+" else "−"}${SEEK_STEP_MS / 1000} s  →  ${formatDuration(target / 1000)}"
+    }
+
+    // --- Qualitaetswahl ---
+    // Feste Qualitaeten werden gegen die Device-Decoder kompabilitaet geprueft
+    // (dar H264-Software-Decoder von Emulatoren schafft oft nur 360p30 und
+    // zeigt sonst eingefrorene, ueberskalierte Frames). "Auto" bleibt immer
+    // verfuegbar; TV-Hardware dekodiert 1080p60 normalerweise problemlos.
+    var qualityOptions by remember {
+        mutableStateOf(
+            buildQualityOptions()
+        )
+    }
+    var qualityIdx by remember { mutableStateOf(0) }
+
+    fun applyQuality(idx: Int) {
+        val opt = qualityOptions.getOrNull(idx) ?: return
+        val b = player.trackSelectionParameters.buildUpon()
+        if (opt.isAuto) {
+            b.setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                .setMaxVideoBitrate(Integer.MAX_VALUE)
+        } else {
+            b.setMaxVideoSize(opt.w, opt.h).setMaxVideoBitrate(Integer.MAX_VALUE)
+        }
+        player.trackSelectionParameters = b.build()
+        // Qualitaetswechsel NIE mitten im Stream anwenden: live Trackwechsel auf
+        // hoehere Aufloesungen bringen Dekoder/Surface in "gezoomtes/eingefrorenes"
+        // Rendering (Phaenomen "Viertel/zerfressen"). Komplette Re-Preparation.
+        val resume = if (player.playbackState == Player.STATE_IDLE) startMs else player.currentPosition
+        val item = player.currentMediaItem
+        if (item != null) {
+            player.stop()
+            player.setMediaItem(item)
+            if (resume > 0) player.seekTo(resume)
+            player.prepare()
+        }
+        controlsTick++
+    }
+
+    fun togglePlay() {
+        if (player.isPlaying) player.pause() else player.play()
+        controlsTick++
+    }
+
+    fun showControls() {
+        controlsVisible = true
+        controlsTick++
+    }
+
+    // --- Video laden und Startposition setzen ---
+    LaunchedEffect(uuid) {
+        try {
+            video = GronkhApi.videoByUuid(uuid)
+        } catch (e: Exception) {
+            loadError = e.message ?: "Unbekannter Fehler"
+        }
+    }
+    LaunchedEffect(video?.id) {
+        val v = video ?: return@LaunchedEffect
+        // Wichtig: explizit HLS-MIME setzen, da die /playlist-URL keine
+        // .m3u8-Endung hat – sonst nutzt ExoPlayer progressive Extractors
+        // und wirft UnrecognizedInputFormatException.
+        // Achtung: MimeTypes.APPLICATION_M3U8 = "application/x-mpegURL"
+        // (NICHT "application/vnd.apple.mpegurl"!)
+        player.setMediaItem(
+            MediaItem.Builder()
+                .setUri(v.urls.playlist)
+                .setMimeType(MimeTypes.APPLICATION_M3U8)
+                .build()
+        )
+        player.prepare()
+        if (startMs > 0) player.seekTo(startMs)
+        player.playWhenReady = true
+    }
+
+    // --- Player-Events ---
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                android.util.Log.e("GronkhTV", "Player-Fehler: ${error.errorCodeName}", error)
+                val decodeErr = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+                if (decodeErr && qualityOptions[qualityIdx].w > 0) {
+                    // Gewaehlte Qualitaet ist von diesem Dekoder nicht machbar:
+                    // Rueckfall auf Auto; applyQuality startet sauber neu.
+                    qualityIdx = 0
+                    applyQuality(0)
+                } else {
+                    loadError = "Wiedergabefehler: ${error.errorCodeName}"
+                }
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                val d = player.duration
+                if (d != C.TIME_UNSET && d > 0) durationMs = d
+            }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                val sel = tracks.groups.firstOrNull {
+                    it.type == C.TRACK_TYPE_VIDEO && it.isTrackSelected(0)
+                }
+                val f = sel?.getTrackFormat(0)
+                android.util.Log.v(
+                    "GronkhTV",
+                    "TRACK video=${f?.width}x${f?.height} fps=${f?.frameRate?.toInt() ?: 0} kbps=${(f?.bitrate ?: 0) / 1000}",
+                )
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    // --- Positions-Ticker für die UI ---
+    LaunchedEffect(player) {
+        while (true) {
+            positionMs = player.currentPosition
+            delay(500)
+        }
+    }
+    // --- Fortschritt alle 5 s speichern ---
+    LaunchedEffect(player, video?.id) {
+        while (true) {
+            delay(5000)
+            saveProgress()
+        }
+    }
+
+    // --- Bedienelemente automatisch ausblenden ---
+    LaunchedEffect(controlsVisible, controlsTick, playing, chapterOverlay) {
+        if (controlsVisible && playing && !chapterOverlay) {
+            delay(CONTROLS_TIMEOUT_MS)
+            controlsVisible = false
+        }
+    }
+    LaunchedEffect(seekFeedback) {
+        if (seekFeedback != null) {
+            delay(900)
+            seekFeedback = null
+        }
+    }
+
+    BackHandler(enabled = chapterOverlay) {
+        chapterOverlay = false
+        controlsTick++
+    }
+    BackHandler(enabled = !chapterOverlay) {
+        saveProgress()
+        onExit()
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusRequester(rootFocus)
+                // Nur fokusierbar, wenn die Bedienelemente zu sind: sonst mounted
+                // DPAD_UP den Fokus hier und CENTER clickt versehentlich "Beenden".
+                .focusable(enabled = !controlsVisible && !chapterOverlay)
+                .onPreviewKeyEvent { event ->
+                    if (chapterOverlay || controlsVisible) {
+                        // Fokus-Navigation der Buttons nicht stoeren; nur Medientasten global.
+                        when (event.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlay(); true }
+                            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!playing) togglePlay(); true }
+                            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (playing) togglePlay(); true }
+                            else -> false
+                        }
+                    } else {
+                        when (event.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-SEEK_STEP_MS); true }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(SEEK_STEP_MS); true }
+                            KeyEvent.KEYCODE_DPAD_CENTER,
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                            KeyEvent.KEYCODE_MEDIA_PLAY,
+                            KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePlay(); true }
+                            KeyEvent.KEYCODE_DPAD_UP,
+                            KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); true }
+                            else -> false
+                        }
+                    }
+                }
+        ) {
+            when {
+                loadError != null -> ErrorBox(
+                    message = "Stream konnte nicht geladen werden:\n$loadError",
+                    onRetry = {
+                        loadError = null
+                        video = null
+                        scope.launch {
+                            try {
+                                video = GronkhApi.videoByUuid(uuid)
+                            } catch (e: Exception) {
+                                loadError = e.message
+                            }
+                        }
+                    },
+                )
+
+                video == null -> LoadingBox(label = "Lade Stream …")
+
+                else -> {
+                    val v = video!!
+
+                    // Video-Flaeche
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                keepScreenOn = true
+                                // Explizit FIT: Video komplett, ohne Zoom/Crop einpassen
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
+                        },
+                        update = { it.player = player },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    // Puffer-Indikator
+                    if (buffering) {
+                        SimpleSpinner(modifier = Modifier.align(Alignment.Center))
+                    }
+
+                    // Kurzer Seek-Hinweis
+                    seekFeedback?.let { feedback ->
+                        Text(
+                            text = feedback,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+
+                    // Titel oben
+                    AnimatedVisibility(
+                        visible = controlsVisible && !chapterOverlay,
+                        enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+                        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)
+                                    )
+                                )
+                                .padding(24.dp),
+                        ) {
+                            Text(
+                                text = v.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            v.chapters.lastOrNull { it.startOffset * 1000 <= positionMs }?.let { chapter ->
+                                Text(
+                                    text = "Kapitel: ${chapter.title ?: chapter.category?.title ?: "—"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    // Steuerleiste unten
+                    AnimatedVisibility(
+                        visible = controlsVisible && !chapterOverlay,
+                        enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                        exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        PlayerControls(
+                            playing = playing,
+                            positionMs = positionMs,
+                            durationMs = currentDurationMs(),
+                            chapters = v.chapters,
+                            qualityLabel = "Qualität: ${qualityOptions[qualityIdx].label}",
+                            buttonFocuses = buttonFocuses,
+                            onRowClick = { activeBtn = it },
+                            onTogglePlay = { activeBtn = 1; togglePlay() },
+                            onSeek = ::seekBy,
+                            onShowChapters = { chapterOverlay = true },
+                            onExit = { saveProgress(); onExit() },
+                            onCycleQuality = {
+                                qualityIdx = (qualityIdx + 1) % qualityOptions.size
+                                applyQuality(qualityIdx)
+                            },
+                        )
+                    }
+
+                    // Kapitel-Overlay rechts
+                    if (chapterOverlay) {
+                        ChapterOverlay(
+                            chapters = v.chapters,
+                            positionMs = positionMs,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            onJump = { chapter ->
+                                player.seekTo(chapter.startOffset * 1000)
+                                chapterOverlay = false
+                                controlsTick++
+                            },
+                            onClose = { chapterOverlay = false },
+                        )
+                    }
+                }
+                }
+        }
+    }
+
+    // Beim Start Bedienelemente einblenden
+    LaunchedEffect(video?.id) {
+        if (video != null) showControls()
+    }
+    // Fokusmanagement: aktiven Button (auch nach Re-Preparation) fokussieren,
+    // solange die Leiste sichtbar ist; sonst den Root-Knoten für D-Pad-Seek.
+    LaunchedEffect(controlsVisible, chapterOverlay, controlsTick, video?.id) {
+        if (video == null) return@LaunchedEffect
+        if (controlsVisible && !chapterOverlay) {
+            delay(50)
+            buttonFocuses.getOrNull(activeBtn)?.requestFocus()
+        } else if (!controlsVisible) {
+            delay(50)
+            rootFocus.requestFocus()
+        }
+    }
+}
+
+@Composable
+private fun PlayerControls(
+    playing: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    chapters: List<Chapter>,
+    qualityLabel: String,
+    buttonFocuses: List<FocusRequester>,
+    onRowClick: (Int) -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onShowChapters: () -> Unit,
+    onExit: () -> Unit,
+    onCycleQuality: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
+            )
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Fortschrittsbalken mit Kapitel-Markierungen
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(6.dp)) {
+            val trackWidth = maxWidth
+            val fraction =
+                if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .background(GronkhGreen, RoundedCornerShape(3.dp))
+            )
+            chapters.forEach { chapter ->
+                val chapterFraction = if (durationMs > 0)
+                    (chapter.startOffset * 1000f / durationMs).coerceIn(0f, 1f) else 0f
+                Box(
+                    modifier = Modifier
+                        .padding(start = trackWidth * chapterFraction)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(Color.White.copy(alpha = 0.8f))
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatDuration(positionMs / 1000),
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+            )
+            OutlinedButton(
+                onClick = { onRowClick(0); onSeek(-SEEK_STEP_MS) },
+                modifier = Modifier.focusRequester(buttonFocuses[0]),
+            ) { Text("−10s") }
+            Button(
+                onClick = onTogglePlay,
+                modifier = Modifier.focusRequester(buttonFocuses[1]),
+            ) { Text(if (playing) "❚❚ Pause" else "▶ Play") }
+            OutlinedButton(
+                onClick = { onRowClick(2); onSeek(SEEK_STEP_MS) },
+                modifier = Modifier.focusRequester(buttonFocuses[2]),
+            ) { Text("+10s") }
+            OutlinedButton(
+                onClick = { onRowClick(3); onShowChapters() },
+                modifier = Modifier.focusRequester(buttonFocuses[3]),
+            ) { Text("Kapitel (${chapters.size})") }
+            OutlinedButton(
+                onClick = { onRowClick(4); onCycleQuality() },
+                modifier = Modifier.focusRequester(buttonFocuses[4]),
+            ) { Text(qualityLabel) }
+            Text(
+                text = "−${formatDuration((durationMs - positionMs).coerceAtLeast(0) / 1000)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.7f),
+            )
+            OutlinedButton(
+                onClick = onExit,
+                modifier = Modifier.focusRequester(buttonFocuses[5]),
+            ) { Text("Beenden") }
+        }
+    }
+}
+
+@Composable
+private fun ChapterOverlay(
+    chapters: List<Chapter>,
+    positionMs: Long,
+    modifier: Modifier = Modifier,
+    onJump: (Chapter) -> Unit,
+    onClose: () -> Unit,
+) {
+    val firstChapterFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(50)
+        firstChapterFocus.requestFocus()
+    }
+    val currentIndex = chapters.indexOfLast { it.startOffset * 1000 <= positionMs }
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(420.dp)
+            .background(Color.Black.copy(alpha = 0.92f), RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Kapitel",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                )
+                OutlinedButton(onClick = onClose) { Text("Schließen") }
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(
+                    chapters,
+                    key = { it.id.ifEmpty { "${it.startOffset}" } },
+                ) { chapter ->
+                    val index = chapters.indexOf(chapter)
+                    Button(
+                        onClick = { onJump(chapter) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (index == currentIndex) Modifier.focusRequester(firstChapterFocus)
+                                else Modifier
+                            ),
+                    ) {
+                        Text(
+                            text = "${formatDuration(chapter.startOffset)}  ·  " +
+                                (chapter.title ?: chapter.category?.title ?: "Kapitel") +
+                                if (index == currentIndex) "  (aktiv)" else "",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (index == currentIndex) GronkhGreen else Color.White,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class QualityOption(val label: String, val w: Int, val h: Int, val fps: Int) {
+    val isAuto get() = w <= 0
+}
+
+// fps entspricht der Master-Playlist: 360p30, 720p30, 1080p60
+private val ALL_QUALITY_OPTIONS = listOf(
+    QualityOption("360p", 640, 360, 30),
+    QualityOption("720p", 1280, 720, 30),
+    QualityOption("1080p60", 1920, 1080, 60),
+)
+
+private fun buildQualityOptions(): List<QualityOption> {
+    val auto = listOf(QualityOption("Auto", 0, 0, 0))
+    return try {
+        auto + ALL_QUALITY_OPTIONS.filter {
+            var ok = false
+            val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            for (info in list.codecInfos) {
+                if (info.isEncoder) continue
+                val caps = try {
+                    info.getCapabilitiesForType("video/avc")
+                } catch (_: IllegalArgumentException) { continue }
+                val video = caps.videoCapabilities ?: continue
+                if (video.areSizeAndRateSupported(it.w, it.h, it.fps.toDouble())) {
+                    ok = true
+                    break
+                }
+            }
+            ok
+        }
+    } catch (_: Exception) {
+        auto + ALL_QUALITY_OPTIONS
+    }
+}
