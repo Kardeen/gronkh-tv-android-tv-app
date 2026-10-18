@@ -1,0 +1,142 @@
+# AGENTS.md — gronkh-tv-android
+
+Anleitung für KI-Agenten (und Menschen) zu Projektstruktur, Build und lokalem Test.
+
+## Was ist das?
+
+Eine inoffizielle **Android-TV-App** für Gronkh.tv (VOD-Archiv). Bedienung komplett per
+D-Pad-Fernbedienung (keine Touch-Features), gebaut mit **Kotlin + Jetpack Compose for TV**,
+Playback mit **Media3/ExoPlayer (HLS)**.
+
+## Projektstruktur
+
+```
+app/src/main/java/dev/hans/gronkhtv/
+├── MainActivity.kt              # Einstiegspfad, setBackground in mutableStateOf (Nav-Reaktivität)
+├── AppRoot.kt                   # Root-Composable, Crossfade-Übergänge zwischen Screens
+├── nav/Nav.kt                   # NavState/NavScreen: Enum-basierte Navigation ohne Nav-Host
+├── data/
+│   ├── api/GronkhApi.kt         # Alle HTTP-Calls zur gronkh.tv-v3-API (OkHttp + kotlinx.serialization)
+│   ├── model/Models.kt          # @Serializable Datenklassen (Video, Category, PagedVideos, …)
+│   └── ProgressStore.kt         # Wiedergabepositionen (DataStore Preferences) für "Fortsetzen"
+├── util/Format.kt               # Formatierungs-Helfer (Zeiten, Zahlen)
+└── ui/
+    ├── home/HomeScreen.kt       # Fortsetzen-Zeile + Neueste Videos
+    ├── browse/BrowseScreen.kt   # Sortier-Chips + paginierte Videoliste
+    ├── search/SearchScreen.kt   # On-Screen-Keyboard (D-Pad-Typing) + Ergebnisse
+    ├── categories/              # Kategorienliste + Videos einer Kategorie
+    ├── detail/DetailScreen.kt   # Detailseite eines Videos
+    ├── player/PlayerScreen.kt   # ExoPlayer-Player, Qualitätswahl, Chapters, Controls
+    └── components/              # VideoCard, PaginatedVideoGrid, gemeinsame Widgets
+```
+
+## Genaue Regeln / Besonderheiten
+
+- **Sprache:** UI-Texte und Kommentare sind konsequent **Deutsch**, ohne Umlaute in Code (ä→ae) wo nötig.
+- **Kommentare nicht neu erfinden**: Stil der vorhandenen Kommentare beibehalten (Doku-Kommentare mit Erklärungen zu API-Quirks).
+- **API-Quirks nicht entfernen** — sie sind getestete Workarounds:
+  - `POST`-Requests mit `Referer` werden vom Backend mit **HTTP 419** blockiert → nie Referer senden.
+  - `/videos/search`: leeres `query` (auch null/„") ⇒ HTTP 422 → Feld komplett weglassen, wenn leer.
+  - Antworten sind gelegentlich HTML-Fehlerseiten statt JSON ⇒ `httpCall()` macht 3 Retry-Versuche. Retry-Logik beibehalten.
+  - **Playback-URLs:** `urls.playlist` ist direkt die master-M3U8 (keine Manifest-Kette).
+- **Player:** `MimeTypes.APPLICATION_M3U8` explizit setzen (media3 1.11.1: `"application/x-mpegURL"`).
+- **Fokus-Management (D-Pad)**: Screens müssen immer ein fokussierbares Element haben;
+  im Player ist der Root nur `focusable()` wenn Controls/Chapter-Overlay sichtbar sind
+  (sonst springt Fokus „ins Leere" und CENTER kann versehentlich „Beenden" klicken).
+- **Qualitätswechsel im Player** über komplette Re-Preparation (`setMediaItem → seekTo → prepare`),
+  NICHT im laufenden Stream wechseln (Mid-Stream-Wechsel kann Decoder/Surface einfrieren,
+  Frame wird dann gezoomt/gequetscht gerendert).
+- **Keine Android-TV-unterstützten Inputs annehmen:** Fernbedienungen haben keine Texteingabe →
+  On-Screen-Keyboard mit fester Klick-Zielgröße (42 dp Zeilenhöhe); Layout nicht verändern.
+
+## Bauen
+
+Java 17 wird vorausgesetzt (JDK 25 auch OK — `%JAVA_HOME%` hier ist Temurin 25; Gradle läuft mit
+Toolchain über `JAVA_HOME`):
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot"
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+.\gradlew.bat :app:assembleDebug --console=plain --no-daemon
+```
+
+APK liegt danach in `app\build\outputs\apk\debug\app-debug.apk`.
+
+> **Wichtig (Windows/Tooling):** Kein `2>&1` beim Gradle-Aufruf über die Shellpipeline — killt
+> in der verwendeten Ausführungsumgebung das Tool. Auffallende Build-Warnungen
+> (`android.builtInKotlin=false … deprecated`) sind harmloses Rauschen.
+
+## Emulator-Test (Android TV AVD)
+
+Installiert ist ein AVD mit Namen **`GTV`** (Google TV Systemimage, läuft als `emulator-5554`).
+Start, wenn er noch nicht läuft:
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd GTV
+```
+
+Emulator-Display: 1920×1080 @ 320 dpi ⇒ 960×540 dp exakt 16:9 — Screens daher bei 960×540 prüfen.
+
+### Installieren & Starten
+
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb install -r app\build\outputs\apk\debug\app-debug.apk
+& $adb shell am force-stop dev.hans.gronkhtv      # kalter Neustart der App
+& $adb shell am start -n dev.hans.gronkhtv/.MainActivity
+```
+
+### D-Pad-Fernbedienung simulieren
+
+```powershell
+# Keycodes: 19/20=UP/DOWN, 21/22=LEFT/RIGHT, 4=BACK, 23=CENTER/OK
+# Media-Keys: 126=PLAY, 127=PAUSE, 89=REW, 90=FFWD
+& $adb shell input keyevent 22      # einzeln …
+& $adb shell input keyevent 22 22 22 23   # mehrere in Sequenz
+```
+
+Beim Player-Test-Loop: nach `am start` Home-Navigation simulieren (DOWN → CENTER auf
+„Fortsetzen"-Karte → ENTER in Play) oder direkt Deeplink-Verhalten prüfen.
+
+### Screenshots / Logcat für Verifikation
+
+**Screenshots niemals mit ` adb shell screencap … > out.png`** machen (PowerShell verfälscht
+Binärdaten — Datei ist dann kaputt). Immer so:
+
+```powershell
+& $adb shell screencap -p /sdcard/shot.png
+& $adb pull /sdcard/shot.png shot.png
+```
+
+Logcat gezielt ausfiltern (App loggt Player-Diagnostik mit `PLAYERDIAG`/`TRACK`-Tags bzw.
+`log.d/gronkhtv`):
+
+```powershell
+& $adb logcat -d | Select-String -Pattern "TRACK|PLAYERDIAG"
+```
+
+Wichtige Player-Diagnostik-Antworten im Logcat:
+- `MediaCodecInfo: NoSupport [sizeAndRate.cover, 1920x1080@60.0]` — Emulator-Soft-Decoder kann
+  1080p60 nicht; ABR bleibt deshalb auf dem AVD bei 360p30 (Erwartung, kein Bug).
+- `TRACK video=… fps=… kbps=…` — tatsächlich gewählter Track nach Qualitätswechsel.
+
+### Bekannte Emulator-Einschränkungen
+
+- **Videoqualität:** Soft-Dekoder (`c2.android.avc.decoder`, `c2.goldfish.h264.decoder`) max.
+  640×360@30 (1080p60 ⇒ NoSupport). Auf echter TV-Hardware wird stattdessen 1080p60 gewählt.
+- Qualitätsauswahl zeigt auf dem AVD trotzdem 720p/1080p60 an (SDK-Capability-Check meldet
+  fälschlich „supported"); ExoPlayer rendert aber selbst elegant herunter — kein Crash dank
+  Re-Preparation + Decode-Fallback (`onPlayerError` ⇒ Qualität zurück auf Auto, Position bleibt).
+  Auf dem Emulator ist das Bild folgerichtig unscharf — kein App-Bug.
+
+## Fehlerbild-Recherche: Ablauf-Empfehlung
+
+1. Repro-Schritt mit exakten `keyevent`-Sequenzen nachbauen (spontane Maus-Gesten vermeiden).
+2. Logcat um den Play-Lauf herum lesen (Modul-Tags greifen).
+3. Screenshot vor/nach vergleichen (im 960×540-DPR-Kontext).
+4. Erst dann Code ändern — Änderungen immer klein halten und direkt verifizieren.
+
+## Git / Commits
+
+Repo: `origin = https://github.com/Kardeen/gronkh-tv-android-tv-app.git`, Branch `main`.
+Commits in kurzer, prägnanter Form (deutsch oder englisch, technische Begriffe in Englisch ok).
