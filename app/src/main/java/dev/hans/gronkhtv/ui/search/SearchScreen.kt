@@ -6,15 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,16 +23,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
 import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.Video
 import dev.hans.gronkhtv.ui.categories.AggCategory
@@ -131,72 +135,83 @@ fun SearchScreen(
                         }
                     }
                 }
-                CategoryMatches(
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CategoryRow(
                     matches = matches,
                     onOpenCategory = onOpenCategory,
-                    loading = CategoryCache.entries == null,
+                    loading = query.trim().isNotEmpty() && CategoryCache.entries == null,
+                )
+                PaginatedVideoGrid(
+                    loaderKey = query.trim(),
+                    loader = { page -> GronkhApi.search(query = query.trim(), page = page) },
+                    onVideoClick = onOpenVideo,
                     modifier = Modifier.weight(1f),
                 )
             }
-            PaginatedVideoGrid(
-                loaderKey = query.trim(),
-                loader = { page -> GronkhApi.search(query = query.trim(), page = page) },
-                onVideoClick = onOpenVideo,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
 
 /**
- * Kategorien-Treffer zur aktuellen Suche: Auswahl fuehrt auf die
- * Kategorie-Seite mit allen VODs dieser Kategorie.
+ * Passende Kategorien zur aktuellen Suche als Reihe ueber dem Video-Grid:
+ * Auswahl fuehrt auf die Kategorie-Seite mit allen VODs dieser Kategorie.
  */
 @Composable
-private fun CategoryMatches(
+private fun CategoryRow(
     matches: List<AggCategory>,
     onOpenCategory: (slug: String, title: String) -> Unit,
     loading: Boolean,
-    modifier: Modifier = Modifier,
 ) {
     if (matches.isEmpty() && !loading) return
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = if (matches.isEmpty()) "Sammle Kategorien …" else "Passende Kategorien",
+            text = if (loading) "Sammle Kategorien …" else "Passende Kategorien",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (matches.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                matches.forEach { category ->
-                    OutlinedButton(
-                        onClick = { onOpenCategory(category.slug, category.title) },
-                        modifier = Modifier.fillMaxWidth().height(42.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(end = 24.dp),
+        ) {
+            items(matches) { category ->
+                Card(
+                    onClick = { onOpenCategory(category.slug, category.title) },
+                    scale = CardDefaults.scale(focusedScale = 1.06f),
+                    modifier = Modifier.width(84.dp),
+                ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(3f / 4f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
                         ) {
-                            Text(
-                                text = category.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${category.videoCount} Videos",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            category.boxart?.let { url ->
+                                AsyncImage(
+                                    model = url,
+                                    contentDescription = category.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
+                                )
+                            }
                         }
+                        Text(
+                            text = category.title,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        )
+                        Text(
+                            text = "${category.videoCount} Videos",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        )
                     }
                 }
             }
