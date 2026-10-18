@@ -221,9 +221,13 @@ fun PlayerScreen(
                 // hier wuerde jeden zweiten Druck wieder auf 1 werfen.
                 tapTracker.job?.cancel()
                 tapTracker.job = null
-                scrubOverlayLive = false
                 if (scrubDir != dir) {
                     // Erster Druck: Spuelmodus starten (Key-Repeats ignorieren)
+                    // Wichtig: das Overlay nur beim ECHTEN Start auf
+                    // falsch setzen - Fernbedienungen feuern im Halten
+                    // laufend Repeat-Downs, und ein Reset bei jedem Repeat
+                    // liess das Spul-Dialog blinken.
+                    scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = SystemClock.elapsedRealtime()
                     scrubTargetMs = player.currentPosition
@@ -399,14 +403,22 @@ fun PlayerScreen(
     }
 
     // --- Spul-Loop: beschleunigt weiterspulen waehrend die Taste gehalten wird ---
-    // (4 s/s Start + es steigt; nach 3 s ~66 s, nach 5 s ~170 s Videozeit)
+    // Tempo in Stufen (rueckwaerts analog):
+    //  bis 5 s: 4 s/s Start mit quadratischem Aufbau (nach 5 s ~170 s),
+    //  5-20 s:  minutenweise, +60 s Videozeit pro Sekunde (nach 20 s ~1070 s),
+    //  ab 20 s: 10-Minuten-Schritte, +600 s pro Sekunde.
+    // Rueckwaerts gilt dieselbe Tempo-Kurve (Richtung kommt aus scrubDir).
     LaunchedEffect(scrubDir) {
         if (scrubDir == 0) return@LaunchedEffect
         val base = player.currentPosition
         val startedAt = SystemClock.elapsedRealtime()
         while (scrubDir != 0) {
             val heldSec = (SystemClock.elapsedRealtime() - startedAt) / 1000f
-            val distSec = (4f * heldSec + 6f * heldSec * heldSec)
+            val distSec = when {
+                heldSec < 5f -> 4f * heldSec + 6f * heldSec * heldSec
+                heldSec < 20f -> 170f + (heldSec - 5f) * 60f
+                else -> 1070f + (heldSec - 20f) * 600f
+            }
             // Schwellwert erreicht: erst ab ~400 ms Halten das Overlay zeigen
             if (!scrubOverlayLive && heldSec >= 0.4f) scrubOverlayLive = true
             val dur = currentDurationMs()
