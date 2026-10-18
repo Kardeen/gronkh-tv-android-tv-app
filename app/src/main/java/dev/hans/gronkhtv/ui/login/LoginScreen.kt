@@ -47,10 +47,10 @@ private val KEYBOARD_ROWS = listOf(
     listOf("A", "B", "C", "D", "E", "F", "G"),
     listOf("H", "I", "J", "K", "L", "M", "N"),
     listOf("O", "P", "Q", "R", "S", "T", "U"),
-    listOf("V", "W", "X", "Y", "Z", "␣", "⌫"),
+    listOf("V", "W", "X", "Y", "Z", "␣", "?"),
     listOf("0", "1", "2", "3", "4", "5", "6"),
     listOf("7", "8", "9", "@", ".", "-", "_"),
-    listOf("⇧", "Ä", "Ö", "Ü", "!", "?", "%"),
+    listOf("⇧", "ä", "ö", "ü", "!", "%", "⌫"),
 )
 
 private const val MAX_EMAIL = 255
@@ -135,7 +135,7 @@ fun LoginScreen(onLoggedIn: (Channel) -> Unit, onCancel: () -> Unit) {
             "␣" -> if (current.length < maxLength) setValue(current + " ")
             "⇧" -> shifted = !shifted
             else -> {
-                val isLetter = keyChar.length == 1 && keyChar[0].isLetter() && keyChar !in "ÄÖÜ"
+                val isLetter = keyChar.length == 1 && keyChar[0].isLetter()
                 val ch = when {
                     isLetter && shifted -> keyChar.uppercase()
                     isLetter -> keyChar.lowercase()
@@ -265,7 +265,6 @@ fun LoginScreen(onLoggedIn: (Channel) -> Unit, onCancel: () -> Unit) {
 private fun keyLabel(keyChar: String, shifted: Boolean): String = when (keyChar) {
     "␣" -> "Leer"
     "⌫", "⇧" -> keyChar
-    "Ä", "Ö", "Ü" -> keyChar
     else -> if (keyChar[0].isLetter()) {
         if (shifted) keyChar.uppercase() else keyChar.lowercase()
     } else keyChar
