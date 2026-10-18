@@ -169,16 +169,17 @@ private fun CategoryRow(
             text = if (loading) "Sammle Kategorien …" else "Passende Kategorien",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 24.dp),
         )
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(end = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp),
         ) {
             items(matches) { category ->
                 Card(
                     onClick = { onOpenCategory(category.slug, category.title) },
                     scale = CardDefaults.scale(focusedScale = 1.06f),
-                    modifier = Modifier.width(84.dp),
+                    modifier = Modifier.width(80.dp),
                 ) {
                     Column {
                         Box(
