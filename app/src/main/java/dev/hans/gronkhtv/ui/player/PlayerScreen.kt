@@ -70,8 +70,10 @@ import dev.hans.gronkhtv.ui.components.ErrorBox
 import dev.hans.gronkhtv.ui.components.LoadingBox
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 private const val SEEK_STEP_MS = 10_000L
@@ -79,7 +81,8 @@ private const val CONTROLS_TIMEOUT_MS = 4000L
 
 /**
  * Videoplayer mit komplett per Fernbedienung steuerbarem Overlay:
- *  - Links/Rechts: ±10 Sekunden (Taste halten = beschleunigt weiterspringen)
+ *  - Links/Rechts: ±10 s je Tap (halten = beschleunigtes Spulen; 3+ schnelle
+ *    Taps in eine Richtung = Kapitel weiter/zurueck)
  *  - Mitte: Play/Pause
  *  - Hoch/Runter: Bedienelemente einblenden
  *  - Kapitelliste als Overlay
@@ -113,11 +116,25 @@ fun PlayerScreen(
     // --- Spulen (Taste halten) ---
     // scrubDir: 0 = aus, +1 vor / -1 zurueck. Halten spuelt beschleunigt mit
     // Live-Vorschau (Sprite-Bild aus der *_preview.vtt); Loslassen springt
-    // zur Zielposition, kurzer Tap bleibt bei +/-10 s.
+    // zur Zielposition. Kurze Taps zaehlen: 1-2 Taps spulen +/-10 s je Tap
+    // (verzoegert ausgefuehrt), ab 3 Taps springt man zum naechsten/
+    // vorherigen Kapitel - jeder weitere Tap springt nochmal eines weiter.
     var scrubDir by remember { mutableStateOf(0) }
     var scrubTargetMs by remember { mutableStateOf(0L) }
     var scrubStartAt by remember { mutableStateOf(0L) }
     var spriteCues by remember { mutableStateOf<List<SpriteCue>>(emptyList()) }
+    // Overlay nur ab 400 ms Halten zeigen (kurze Taps flackern sonst die Karte)
+    var scrubOverlayLive by remember { mutableStateOf(false) }
+    // Zaehler fuer schnelle Kurztaps; Ausfuehrung entprellt (debounce) nach
+    // dem letzten Tap, damit 1-2 Taps und Kapitelspruenge unterscheidbar sind.
+    val tapTracker = remember {
+        object {
+            var dir: Int = 0
+            var count: Int = 0
+            var lastAt: Long = 0L
+            var job: Job? = null
+        }
+    }
 
     val player = remember { ExoPlayer.Builder(context).build() }
     val rootFocus = remember { FocusRequester() }
@@ -152,13 +169,59 @@ fun PlayerScreen(
             .coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
         player.seekTo(target)
         positionMs = target
+        // Mehrfach-Taps ergeben groessere Spruenge; der Betrag im Text folgt dem Delta.
         seekFeedback =
-            "${if (deltaMs > 0) "+" else "−"}${SEEK_STEP_MS / 1000} s  →  ${formatDuration(target / 1000)}"
+            "${if (deltaMs > 0) "+" else "−"}${abs(deltaMs) / 1000} s  →  ${formatDuration(target / 1000)}"
+    }
+
+    // Kapiteluebersprung per Mehrfach-Tap (3+ kurze Taps in eine Richtung).
+    // Vorwaerts = erste Kapitelgrenze nach der aktuellen Position (kleiner
+    // Sicherheitsabstand, damit man am Kapitelstart nicht haengen bleibt);
+    // Rueckwaerts = Start des laufenden Kapitels, wenn man nicht schon kurz
+    // davor steht. Mehr Taps als 3 ueberspringen entsprechend mehr Kapitel.
+    fun chapterName(c: Chapter): String = c.title ?: c.category?.title ?: "Kapitel"
+
+    fun skipChapters(dir: Int, steps: Int) {
+        val list = (video?.chapters ?: emptyList()).sortedBy { it.startOffset }
+        if (list.isEmpty()) {
+            seekFeedback = "Keine Kapitel vorhanden"
+            return
+        }
+        val posMs = player.currentPosition
+        if (dir > 0) {
+            val next = list.filter { it.startOffset * 1000 > posMs + 800 }
+            val target = next.getOrNull((steps - 1).coerceAtMost(next.size - 1))
+            if (target == null) {
+                seekFeedback = "Kein weiteres Kapitel"
+            } else {
+                val t = target.startOffset * 1000
+                player.seekTo(t)
+                positionMs = t
+                seekFeedback = "Kapitel: ${chapterName(target)}  →  ${formatDuration(t / 1000)}"
+            }
+        } else {
+            val prev = list.filter { it.startOffset * 1000 <= posMs - 3000 }
+            val target = prev.getOrNull((prev.size - steps).coerceAtLeast(0))
+            if (target == null) {
+                seekFeedback = "Kein frueheres Kapitel"
+            } else {
+                val t = target.startOffset * 1000
+                player.seekTo(t)
+                positionMs = t
+                seekFeedback = "Kapitel: ${chapterName(target)}  ←  ${formatDuration(t / 1000)}"
+            }
+        }
     }
 
     fun scrubGesture(event: androidx.compose.ui.input.key.KeyEvent, dir: Int) {
         when (event.nativeKeyEvent.action) {
             KeyEvent.ACTION_DOWN -> {
+                // Nur die PENDENTE Ausfuehrung stoppen (der naechste Tap
+                // re-armiert sie). Der Tap-Zaehler bleibt stehen - ein Reset
+                // hier wuerde jeden zweiten Druck wieder auf 1 werfen.
+                tapTracker.job?.cancel()
+                tapTracker.job = null
+                scrubOverlayLive = false
                 if (scrubDir != dir) {
                     // Erster Druck: Spuelmodus starten (Key-Repeats ignorieren)
                     scrubDir = dir
@@ -166,15 +229,38 @@ fun PlayerScreen(
                     scrubTargetMs = player.currentPosition
                 }
             }
-            // Loslassen: Zielposition uebernehmen; sehr kurze Tastendruck
-            // (< 400 ms, noch ohne Loop-Ausgabe) bleibt verhalten wie ±10 s.
+            // Loslassen: Zielposition uebernehmen; sehr kurzer Tastendruck
+            // (< 400 ms) zahlt als Tap - 1-2 Taps = +/-10 s je Tap, ab 3 Taps
+            // = Kapitelsprung. Die Ausfuehrung entprellt nach dem letzten Tap.
             KeyEvent.ACTION_UP -> {
                 val heldMs = SystemClock.elapsedRealtime() - scrubStartAt
                 val targetViable = heldMs >= 400
                 scrubDir = 0
+                scrubOverlayLive = false
                 if (!targetViable) {
-                    seekBy(dir * SEEK_STEP_MS)
+                    val now = SystemClock.elapsedRealtime()
+                    if (tapTracker.dir != dir || now - tapTracker.lastAt > 700L) {
+                        tapTracker.dir = dir
+                        tapTracker.count = 0
+                    }
+                    tapTracker.count++
+                    tapTracker.lastAt = now
+                    tapTracker.job?.cancel()
+                    tapTracker.job = scope.launch {
+                        delay(350)
+                        val taps = tapTracker.count
+                        val tapDir = tapTracker.dir
+                        tapTracker.count = 0
+                        if (taps <= 2) {
+                            seekBy(tapDir * SEEK_STEP_MS * taps)
+                        } else {
+                            skipChapters(tapDir, taps - 2)
+                        }
+                    }
                 } else {
+                    // Halten beendet den Tap-Zaehler (Halten ist kein Tap).
+                    tapTracker.count = 0
+                    tapTracker.dir = 0
                     val target = scrubTargetMs.coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
                     if (target != player.currentPosition) {
                         player.seekTo(target)
@@ -321,6 +407,8 @@ fun PlayerScreen(
         while (scrubDir != 0) {
             val heldSec = (SystemClock.elapsedRealtime() - startedAt) / 1000f
             val distSec = (4f * heldSec + 6f * heldSec * heldSec)
+            // Schwellwert erreicht: erst ab ~400 ms Halten das Overlay zeigen
+            if (!scrubOverlayLive && heldSec >= 0.4f) scrubOverlayLive = true
             val dur = currentDurationMs()
             scrubTargetMs = if (dur > 0) {
                 (base + scrubDir * (distSec * 1000f)).roundToLong().coerceIn(0L, dur)
@@ -460,7 +548,7 @@ fun PlayerScreen(
                     }
 
                     // Spul-Vorschau (Taste halten); bei abgestellter Einstellung ohne Bildzelle
-                    if (scrubDir != 0) {
+                    if (scrubOverlayLive) {
                         ScrubOverlay(
                             targetMs = scrubTargetMs,
                             direction = scrubDir,
