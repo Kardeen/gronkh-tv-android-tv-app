@@ -1,6 +1,7 @@
 package dev.hans.gronkhtv.ui.player
 
 import android.media.MediaCodecList
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -69,6 +70,7 @@ import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 
 private const val SEEK_STEP_MS = 10_000L
 private const val CONTROLS_TIMEOUT_MS = 4000L
@@ -101,6 +103,15 @@ fun PlayerScreen(
     var controlsTick by remember { mutableStateOf(0) }
     var chapterOverlay by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
+
+    // --- Spulen (Taste halten) ---
+    // scrubDir: 0 = aus, +1 vor / -1 zurueck. Halten spuelt beschleunigt mit
+    // Live-Vorschau (Sprite-Bild aus der *_preview.vtt); Loslassen springt
+    // zur Zielposition, kurzer Tap bleibt bei +/-10 s.
+    var scrubDir by remember { mutableStateOf(0) }
+    var scrubTargetMs by remember { mutableStateOf(0L) }
+    var scrubStartAt by remember { mutableStateOf(0L) }
+    var spriteCues by remember { mutableStateOf<List<SpriteCue>>(emptyList()) }
 
     val player = remember { ExoPlayer.Builder(context).build() }
     val rootFocus = remember { FocusRequester() }
@@ -137,6 +148,36 @@ fun PlayerScreen(
         positionMs = target
         seekFeedback =
             "${if (deltaMs > 0) "+" else "−"}${SEEK_STEP_MS / 1000} s  →  ${formatDuration(target / 1000)}"
+    }
+
+    fun scrubGesture(event: androidx.compose.ui.input.key.KeyEvent, dir: Int) {
+        when (event.nativeKeyEvent.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (scrubDir != dir) {
+                    // Erster Druck: Spuelmodus starten (Key-Repeats ignorieren)
+                    scrubDir = dir
+                    scrubStartAt = SystemClock.elapsedRealtime()
+                    scrubTargetMs = player.currentPosition
+                }
+            }
+            // Loslassen: Zielposition uebernehmen; sehr kurze Tastendruck
+            // (< 400 ms, noch ohne Loop-Ausgabe) bleibt verhalten wie ±10 s.
+            KeyEvent.ACTION_UP -> {
+                val heldMs = SystemClock.elapsedRealtime() - scrubStartAt
+                val targetViable = heldMs >= 400
+                scrubDir = 0
+                if (!targetViable) {
+                    seekBy(dir * SEEK_STEP_MS)
+                } else {
+                    val target = scrubTargetMs.coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
+                    if (target != player.currentPosition) {
+                        player.seekTo(target)
+                        positionMs = target
+                    }
+                    seekFeedback = "→  ${formatDuration(target / 1000)}"
+                }
+            }
+        }
     }
 
     // --- Qualitaetswahl ---
@@ -264,6 +305,37 @@ fun PlayerScreen(
             delay(500)
         }
     }
+
+    // --- Spul-Loop: beschleunigt weiterspulen waehrend die Taste gehalten wird ---
+    // (4 s/s Start + es steigt; nach 3 s ~66 s, nach 5 s ~170 s Videozeit)
+    LaunchedEffect(scrubDir) {
+        if (scrubDir == 0) return@LaunchedEffect
+        val base = player.currentPosition
+        val startedAt = SystemClock.elapsedRealtime()
+        while (scrubDir != 0) {
+            val heldSec = (SystemClock.elapsedRealtime() - startedAt) / 1000f
+            val distSec = (4f * heldSec + 6f * heldSec * heldSec)
+            val dur = currentDurationMs()
+            scrubTargetMs = if (dur > 0) {
+                (base + scrubDir * (distSec * 1000f)).roundToLong().coerceIn(0L, dur)
+            } else base
+            delay(40)
+        }
+    }
+
+    // --- Sprite-Preview-Index einmalig pro Video laden ---
+    LaunchedEffect(video?.id) {
+        val v = video ?: return@LaunchedEffect
+        val vtt = v.urls.vtt
+        if (vtt.isNullOrEmpty()) return@LaunchedEffect
+        runCatching {
+            spriteCues = SpritePreviewIndex.load(vtt)
+            // Sheet vorab in den Cache laden, damit kurze Spuelfenster das
+            // Bild nicht jedes Mal neu (und erfolglos) laden muessen.
+            if (spriteCues.isNotEmpty()) preloadSpriteSheet(context, spriteCues)
+        }
+    }
+
     // --- Fortschritt alle 5 s speichern ---
     LaunchedEffect(player, video?.id) {
         while (true) {
@@ -314,14 +386,22 @@ fun PlayerScreen(
                         }
                     } else {
                         when (event.nativeKeyEvent.keyCode) {
-                            KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-SEEK_STEP_MS); true }
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(SEEK_STEP_MS); true }
+                            KeyEvent.KEYCODE_DPAD_LEFT -> { scrubGesture(event, -1); true }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> { scrubGesture(event, +1); true }
                             KeyEvent.KEYCODE_DPAD_CENTER,
                             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                             KeyEvent.KEYCODE_MEDIA_PLAY,
-                            KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePlay(); true }
+                            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                                // Nur beim Druck-Kick (DOWN) schalten, nicht auch beim Loslassen
+                                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && scrubDir == 0) togglePlay()
+                                true
+                            }
                             KeyEvent.KEYCODE_DPAD_UP,
-                            KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); true }
+                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                // Waehrend des Spulens die Overlay-Steuerung nicht wechseln
+                                if (scrubDir == 0) showControls()
+                                true
+                            }
                             else -> false
                         }
                     }
@@ -365,6 +445,19 @@ fun PlayerScreen(
                     // Puffer-Indikator
                     if (buffering) {
                         SimpleSpinner(modifier = Modifier.align(Alignment.Center))
+                    }
+
+                    // Spul-Vorschau (Taste halten)
+                    if (scrubDir != 0) {
+                        ScrubOverlay(
+                            targetMs = scrubTargetMs,
+                            direction = scrubDir,
+                            positionMs = player.currentPosition,
+                            durationMs = currentDurationMs(),
+                            chapters = v.chapters,
+                            cues = spriteCues,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+                        )
                     }
 
                     // Kurzer Seek-Hinweis

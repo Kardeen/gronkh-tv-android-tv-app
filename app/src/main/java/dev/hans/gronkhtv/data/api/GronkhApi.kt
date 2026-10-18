@@ -147,6 +147,11 @@ object GronkhApi {
         val body = httpGet("$BASE/tags")
         return json.decodeFromString<TagListResponse>(body).data
     }
+
+    /**
+     * Rohtext-Download (z. B. Sprite-Preview-VTT fuer die Scrub-Vorschau im Player).
+     */
+    suspend fun fetchText(url: String): String = httpGet(url)
 }
 
 enum class DiscoveryKind(val path: String) {
