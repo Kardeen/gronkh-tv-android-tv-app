@@ -18,7 +18,8 @@ app/src/main/java/dev/hans/gronkhtv/
 ├── data/
 │   ├── api/GronkhApi.kt         # Alle HTTP-Calls zur gronkh.tv-v3-API (OkHttp + kotlinx.serialization)
 │   ├── model/Models.kt          # @Serializable Datenklassen (Video, Category, PagedVideos, …)
-│   └── ProgressStore.kt         # Wiedergabepositionen (DataStore Preferences) für "Fortsetzen"
+│   ├── ProgressStore.kt         # Wiedergabepositionen (DataStore Preferences) für "Fortsetzen"
+│   └── SettingsStore.kt         # App-Einstellungen (DataStore Preferences), z. B. Spul-Vorschau an/aus
 ├── util/Format.kt               # Formatierungs-Helfer (Zeiten, Zahlen)
 └── ui/
     ├── home/HomeScreen.kt       # Fortsetzen-Zeile + Neueste Videos

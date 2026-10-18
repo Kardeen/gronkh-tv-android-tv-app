@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import dev.hans.gronkhtv.data.ProgressStore
+import dev.hans.gronkhtv.data.SettingsStore
 import dev.hans.gronkhtv.nav.NavState
 import dev.hans.gronkhtv.nav.BrowseRoute
 import dev.hans.gronkhtv.nav.CategoryVideosRoute
@@ -15,6 +16,7 @@ import dev.hans.gronkhtv.nav.HomeRoute
 import dev.hans.gronkhtv.nav.PlayerRoute
 import dev.hans.gronkhtv.nav.Route
 import dev.hans.gronkhtv.nav.SearchRoute
+import dev.hans.gronkhtv.nav.SettingsRoute
 import dev.hans.gronkhtv.nav.rememberNavState
 import dev.hans.gronkhtv.ui.browse.BrowseScreen
 import dev.hans.gronkhtv.ui.categories.CategoriesScreen
@@ -23,12 +25,14 @@ import dev.hans.gronkhtv.ui.detail.DetailScreen
 import dev.hans.gronkhtv.ui.home.HomeScreen
 import dev.hans.gronkhtv.ui.player.PlayerScreen
 import dev.hans.gronkhtv.ui.search.SearchScreen
+import dev.hans.gronkhtv.ui.settings.SettingsScreen
 
 @Composable
 fun AppRoot() {
     val nav = rememberNavState()
     val context = LocalContext.current
     val progressStore = remember { ProgressStore(context) }
+    val settingsStore = remember { SettingsStore(context) }
 
     BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
 
@@ -38,6 +42,7 @@ fun AppRoot() {
                 onOpenAll = { nav.push(BrowseRoute()) },
                 onOpenSearch = { nav.push(SearchRoute) },
                 onOpenCategories = { nav.push(CategoriesRoute) },
+                onOpenSettings = { nav.push(SettingsRoute) },
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
                 onPlayVideo = { uuid, episode, startMs -> nav.push(PlayerRoute(uuid, episode, startMs)) },
                 progressStore = progressStore,
@@ -76,8 +81,11 @@ fun AppRoot() {
                 uuid = route.uuid,
                 startMs = route.startMs,
                 progressStore = progressStore,
+                settingsStore = settingsStore,
                 onExit = { nav.pop() },
             )
+
+            is SettingsRoute -> SettingsScreen(settingsStore = settingsStore)
         }
     }
 }

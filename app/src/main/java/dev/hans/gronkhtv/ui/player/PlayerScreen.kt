@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.hans.gronkhtv.data.ProgressEntry
 import dev.hans.gronkhtv.data.ProgressStore
+import dev.hans.gronkhtv.data.SettingsStore
 import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.Chapter
 import dev.hans.gronkhtv.data.model.Video
@@ -82,16 +84,20 @@ private const val CONTROLS_TIMEOUT_MS = 4000L
  *  - Hoch/Runter: Bedienelemente einblenden
  *  - Kapitelliste als Overlay
  *  - Fortschritt wird alle 5 Sekunden gespeichert und beim Verlassen
+ *  - Sprite-Vorschau beim Spulen kann in den Einstellungen abgestellt werden
  */
 @Composable
 fun PlayerScreen(
     uuid: String,
     startMs: Long,
     progressStore: ProgressStore,
+    settingsStore: SettingsStore,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // Spul-Vorschau kann in den Einstellungen abgestellt werden (live wirksam)
+    val scrubPreviewEnabled by settingsStore.scrubPreview.collectAsState(initial = true)
 
     var video by remember { mutableStateOf<Video?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -324,8 +330,14 @@ fun PlayerScreen(
     }
 
     // --- Sprite-Preview-Index einmalig pro Video laden ---
-    LaunchedEffect(video?.id) {
+    // Ist die Vorschau in den Einstellungen abgestellt, entfaellt auch der
+    // Download (mehrere MB pro Video); der Spul-Overlay bleibt ohne Bild.
+    LaunchedEffect(video?.id, scrubPreviewEnabled) {
         val v = video ?: return@LaunchedEffect
+        if (!scrubPreviewEnabled) {
+            spriteCues = emptyList()
+            return@LaunchedEffect
+        }
         val vtt = v.urls.vtt
         if (vtt.isNullOrEmpty()) return@LaunchedEffect
         runCatching {
@@ -447,7 +459,7 @@ fun PlayerScreen(
                         SimpleSpinner(modifier = Modifier.align(Alignment.Center))
                     }
 
-                    // Spul-Vorschau (Taste halten)
+                    // Spul-Vorschau (Taste halten); bei abgestellter Einstellung ohne Bildzelle
                     if (scrubDir != 0) {
                         ScrubOverlay(
                             targetMs = scrubTargetMs,
@@ -455,7 +467,7 @@ fun PlayerScreen(
                             positionMs = player.currentPosition,
                             durationMs = currentDurationMs(),
                             chapters = v.chapters,
-                            cues = spriteCues,
+                            cues = if (scrubPreviewEnabled) spriteCues else emptyList(),
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
                         )
                     }

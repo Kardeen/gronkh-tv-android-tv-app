@@ -61,6 +61,7 @@ fun HomeScreen(
     onOpenAll: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenCategories: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenVideo: (Video) -> Unit,
     onPlayVideo: (uuid: String, episode: Int, startMs: Long) -> Unit,
     progressStore: ProgressStore,
@@ -105,6 +106,7 @@ fun HomeScreen(
                 Button(onClick = onOpenAll) { Text("Alle Streams") }
                 Button(onClick = onOpenSearch) { Text("Suche") }
                 Button(onClick = onOpenCategories) { Text("Kategorien") }
+                Button(onClick = onOpenSettings) { Text("Einstellungen") }
             }
         }
 
