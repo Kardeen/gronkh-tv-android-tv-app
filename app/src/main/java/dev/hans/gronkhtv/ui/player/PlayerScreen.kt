@@ -711,7 +711,13 @@ fun PlayerScreen(
                     if (scrubOverlayLive) {
                         ScrubOverlay(
                             targetMs = scrubTargetMs,
-                            direction = scrubDir,
+                            // Im Release-Fenster nach einem UP steht scrubDir
+                            // auf 0 (Overlay bleibt fuer Haltegesten an): der
+                            // Pfeil faellt sonst fuer Vorwaertsspulen kurz auf
+                            // das Zurueck-Icon zurueck. pendingReleaseDir ist
+                            // in genau diesem Fenster die echte Richtung
+                            // (jedes UP der Geste meldet seine Ausloesung an).
+                            direction = if (scrubDir != 0) scrubDir else pendingReleaseDir,
                             positionMs = player.currentPosition,
                             durationMs = currentDurationMs(),
                             chapters = v.chapters,
