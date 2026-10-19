@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,7 +71,6 @@ import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToLong
 
 private const val SEEK_STEP_MS = 10_000L
@@ -110,13 +108,15 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(false) }
     var controlsTick by remember { mutableStateOf(0) }
     var chapterOverlay by remember { mutableStateOf(false) }
-    var seekFeedback by remember { mutableStateOf<String?>(null) }
 
     // --- Spulen (Taste halten) ---
     // scrubDir: 0 = aus, +1 vor / -1 zurueck. Halten spuelt beschleunigt mit
-    // Live-Vorschau (Sprite-Bild aus der *_preview.vtt); Loslassen springt
-    // zur Zielposition. Ein kurzer Tap spult sofort +/-10 s. Kapitel steuert
-    // man ausschliesslich ueber den "Kapitel (N)"-Button.
+    // Live-Vorschau (Sprite-Bild aus der *_preview.vtt, inkl. Fortschritts-
+    // balken im Overlay); Loslassen springt zur Zielposition. Ein kurzer Tap
+    // spult sofort +/-10 s. Es gibt nur EINE Spul-Anzeige (das Overlay) - ein
+    // zusaetzlicher Chip flackerte bei mehrfachem Tippen (UP setzte ihn,
+    // der naechste DOWN riss ihn wieder weg). Kapitel steuert man
+    // ausschliesslich ueber den "Kapitel (N)"-Button.
     var scrubDir by remember { mutableStateOf(0) }
     var scrubTargetMs by remember { mutableStateOf(0L) }
     var scrubStartAt by remember { mutableStateOf(0L) }
@@ -171,9 +171,6 @@ fun PlayerScreen(
             .coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
         player.seekTo(target)
         positionMs = target
-        // Mehrfach-Taps ergeben groessere Spruenge; der Betrag im Text folgt dem Delta.
-        seekFeedback =
-            "${if (deltaMs > 0) "+" else "−"}${abs(deltaMs) / 1000} s  →  ${formatDuration(target / 1000)}"
     }
 
     // Kapitel-Navigation laeuft ausschliesslich ueber den "Kapitel (N)"-
@@ -190,10 +187,7 @@ fun PlayerScreen(
                     // Wichtig: das Overlay nur beim ECHTEN Start auf
                     // falsch setzen - Fernbedienungen feuern im Halten
                     // laufend Repeat-Downs, und ein Reset bei jedem Repeat
-                    // liess das Spul-Overlay blinken. Gleichzeitig den alten
-                    // Seek-Chip wegnehmen: sobald gespult wird, gehoert die
-                    // Anzeige allein dem Spul-Overlay.
-                    seekFeedback = null
+                    // liess das Spul-Overlay blinken.
                     scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = SystemClock.elapsedRealtime()
@@ -244,8 +238,6 @@ fun PlayerScreen(
             event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
                 event.nativeKeyEvent.repeatCount > 0 -> {
                 // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
-                // Alt-Seek-Chip entfernen - ab jetzt zeigt nur noch das Overlay.
-                seekFeedback = null
                 scrubOverlayLive = false
                 scrubDir = dir
                 scrubStartAt = pendingDownAt
@@ -452,12 +444,6 @@ fun PlayerScreen(
             controlsVisible = false
         }
     }
-    LaunchedEffect(seekFeedback) {
-        if (seekFeedback != null) {
-            delay(900)
-            seekFeedback = null
-        }
-    }
 
     // Kapitel-Overlay zuerst schliessen (sonst Beenden gefaehrlich)
     BackHandler(enabled = chapterOverlay) {
@@ -555,7 +541,8 @@ fun PlayerScreen(
                         SimpleSpinner(modifier = Modifier.align(Alignment.Center))
                     }
 
-                    // Spul-Vorschau (Taste halten); bei abgestellter Einstellung ohne Bildzelle
+                    // Spul-Vorschau (Taste halten) - die einzige Spul-Anzeige;
+                    // bei abgestellter Einstellung ohne Bildzelle
                     if (scrubOverlayLive) {
                         ScrubOverlay(
                             targetMs = scrubTargetMs,
@@ -565,19 +552,6 @@ fun PlayerScreen(
                             chapters = v.chapters,
                             cues = if (scrubPreviewEnabled) spriteCues else emptyList(),
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
-                        )
-                    }
-
-                    // Kurzer Seek-Hinweis
-                    seekFeedback?.let { feedback ->
-                        Text(
-                            text = feedback,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
 
