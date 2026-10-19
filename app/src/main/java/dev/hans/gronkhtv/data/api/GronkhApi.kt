@@ -5,6 +5,7 @@ import dev.hans.gronkhtv.data.CanPeekCookies
 import dev.hans.gronkhtv.data.model.Channel
 import dev.hans.gronkhtv.data.model.PagedCategories
 import dev.hans.gronkhtv.data.model.PagedVideos
+import dev.hans.gronkhtv.data.model.PagedWatched
 import dev.hans.gronkhtv.data.model.TagListResponse
 import dev.hans.gronkhtv.data.model.Video
 import dev.hans.gronkhtv.data.model.VideoListResponse
@@ -305,6 +306,60 @@ object GronkhApi {
         val result = runCatching { authRaw(post) }.getOrNull() ?: return false
         val (code, _) = result
         return code == 200 || code == 204
+    }
+
+    // ---- Watch-Sync (nur angemeldet) ----
+
+    /**
+     * Persoenliche Watch-History (Seite N) nachladen; nur mit gueltiger
+     * Copycat-Session (sonst 401). GET /v3/watched/history?page=N, Envelope
+     * {"data":[{video, offset_start, offset_end, created_at, id, ...}],
+     * "meta":{}}; Offsets in Sekunden, nur Eintraege mit offset_end > 30 s
+     * erscheinen (Server-Regel), Standard-Pagination im meta-Objekt.
+     */
+    suspend fun watchedHistory(page: Int): PagedWatched {
+        val body = httpGet("$BASE/watched/history?page=$page")
+        return json.decodeFromString<PagedWatched>(body)
+    }
+
+    /**
+     * Watch-Progress an das Backend melden (nur angemeldet sinnvoll):
+     * POST /v3/watched/progress/{video-uuid} mit {"offset": <Sekunden>} -
+     * exakt die Formel der Web-SPA (Chunk BJiR-7np: update(videoId, {offset})).
+      * Die Antwort besteht aus {"data":{offset, percentage, marked_as_watched, ...}};
+      * der Server verhaelt sich so:
+      *  - ab offset > 30 s erscheint das Video in /watched/history,
+      *  - offset >= duration setzt marked_as_watched = true (komplett geschaut).
+      * Gesendet (wie bei /auth) wird der URL-dekodierte X-XSRF-TOKEN im
+     * Header; Origin und Referer NICHT senden (per Probe ohne beide getestet,
+     * HTTP 200). Bei 419 gibt es EINEN Wiederholversuch mit frisch gezogenem
+     * CSRF-Cookie (analog login()); die Antwort parsen wir bewusst nicht,
+     * entscheidend bleibt der HTTP-Status.
+     */
+    suspend fun sendWatched(uuid: String, seconds: Long): Boolean {
+        val payload = buildJsonObject {
+            put("offset", seconds)
+        }.toString()
+        repeat(2) { attempt ->
+            // Ab dem 2. Versuch (bzw. wenn kein Cookie im Jar liegt) frische
+            // CSRF-Cookies ziehen; sonst reicht das gespeicherte XSRF-TOKEN.
+            val staleXsrf = xsrfHeaderValue()
+            if (attempt > 0 || staleXsrf == null) {
+                runCatching { fetchCsrfCookie() }.getOrDefault(-1)
+            }
+            val xsrf = xsrfHeaderValue() ?: return false
+            val post = Request.Builder().url("$BASE/watched/progress/$uuid")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("X-XSRF-TOKEN", xsrf)
+                .build()
+            val step = runCatching { authRaw(post) }.getOrNull() ?: return false
+            when (step.first) {
+                in 200..299 -> return true
+                419 -> if (attempt > 0) return false // 2. Versuch: endgueltig abbrechen
+                else -> return false
+            }
+        }
+        return false
     }
 }
 

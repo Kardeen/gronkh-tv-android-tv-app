@@ -33,6 +33,9 @@ import dev.hans.gronkhtv.ui.player.PlayerScreen
 import dev.hans.gronkhtv.ui.search.SearchScreen
 import dev.hans.gronkhtv.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun AppRoot() {
@@ -45,8 +48,50 @@ fun AppRoot() {
 
     // Persistente Cookies an den API-Client haengen und die gespeicherte
     // Session validieren (200 = noch angemeldet; 204/401/419 = ausgeloggt).
+    // Danach, sofern angemeldet, die Remote-Watch-History ins lokale
+    // ProgressStore ueberfuehren (Fortsetzen-Liste cross-geraet).
     remember { GronkhApi.attachCookieJar(authStore.cookieJar); true }
     LaunchedEffect(Unit) { authStore.refreshSession() }
+
+    // Remote-Fortschritt holen und ins lokale ProgressStore merken. Lokal
+    // weiter fortgeschrittene Eintraege werden nicht ueberschrieben - die
+    // Watch-History des Servers gilt nur dann, wenn sie juenger ist als
+    // der lokale Stand (offset_end > positionSec).
+    fun syncWatchedRemote() {
+        if (authStore.account == null) return
+        scope.launch {
+            runCatching {
+                var page = 1
+                while (page <= 3) {
+                    val chunk = GronkhApi.watchedHistory(page)
+                    if (chunk.data.isEmpty()) break
+                    for (entry in chunk.data) {
+                        val local = progressStore.get(entry.video.episode)
+                        if (local == null || entry.offsetEnd > local.positionSec) {
+                            progressStore.saveAsync(
+                                dev.hans.gronkhtv.data.ProgressEntry(
+                                    episode = entry.video.episode,
+                                    uuid = entry.video.id,
+                                    title = entry.video.title,
+                                    thumbnail = entry.video.urls.thumbnail,
+                                    positionSec = entry.offsetEnd,
+                                    durationSec = entry.video.meta.duration,
+                                    updatedAt = watchedCreatedAtMs(entry.createdAt),
+                                )
+                            )
+                        }
+                    }
+                    if (chunk.data.size < chunk.meta.perPage || page >= chunk.meta.lastPage) break
+                    page++
+                }
+            }
+        }
+    }
+
+    // Nach App-Start (wenn die Session restauriert) die History holen.
+    LaunchedEffect(authStore.account) {
+        if (authStore.account != null) syncWatchedRemote()
+    }
 
     BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
 
@@ -98,6 +143,7 @@ fun AppRoot() {
                 startMs = route.startMs,
                 progressStore = progressStore,
                 settingsStore = settingsStore,
+                authStore = authStore,
                 onExit = { nav.pop() },
             )
 
@@ -117,3 +163,11 @@ fun AppRoot() {
         }
     }
 }
+
+/** Backend-ISO-Zeitstempel ("2026-10-18T19:45:55.000000Z") -> epochMillis; sonst 0. */
+private fun watchedCreatedAtMs(iso: String): Long = runCatching {
+    val df = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+    df.parse(iso)?.time ?: 0L
+}.getOrDefault(0L)

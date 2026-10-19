@@ -150,6 +150,26 @@ data class PagedCategories(
 )
 
 /**
+ * Eintrag der persoenlichen Watch-History (GET /watched/history, nur
+ * angemeldet). offset_end ist die zuletzt erreichte Position in Sekunden,
+ * offset_start der Startpunkt des geschauten Intervalls; "video" steckt
+ * vollstaendig im Eintrag (Video-Modell inkl. Metadaten).
+ */
+@Serializable
+data class WatchedEntry(
+    val video: Video = Video(),
+    @SerialName("offset_start") val offsetStart: Long = 0,
+    @SerialName("offset_end") val offsetEnd: Long = 0,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class PagedWatched(
+    val data: List<WatchedEntry> = emptyList(),
+    val meta: PaginationMeta = PaginationMeta(),
+)
+
+/**
  * Antwort von /users/self. Das User-Objekt im Backend teilt viele Felder
  * mit Channel (id/login/displayname/urls.avatar) - wir parsen es deshalb
  * tolerant: siehe GronkhApi.selfProbe(), das je nach Verschachtelung entweder

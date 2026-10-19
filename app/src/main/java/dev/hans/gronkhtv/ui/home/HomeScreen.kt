@@ -110,10 +110,11 @@ fun HomeScreen(
                 Button(onClick = onOpenSearch) { Text("Suche") }
                 Button(onClick = onOpenCategories) { Text("Kategorien") }
                 Button(onClick = onOpenSettings) { Text("Einstellungen") }
-                // Anmeldungseinstieg in der Leiste: ausgeloggt der Button,
-                // sonst der Account-Name (Klick fuehrt zur Anmeldung bzw.
-                // zur Konto-Verwaltung).
-                Button(onClick = onOpenLogin) {
+                // Konto-Einstieg in der Leiste: ausgeloggt zum Anmelde-Screen,
+                // eingeloggt zur Konto-Verwaltung (Abmelden liegt dort).
+                Button(onClick = {
+                    if (authStore.account != null) onOpenSettings() else onOpenLogin()
+                }) {
                     Text(authStore.account?.displayname ?: "Anmelden")
                 }
             }
