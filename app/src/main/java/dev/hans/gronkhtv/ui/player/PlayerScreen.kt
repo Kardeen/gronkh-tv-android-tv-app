@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,8 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -61,7 +58,6 @@ import androidx.tv.material3.Button
 import dev.hans.gronkhtv.ui.components.SimpleSpinner
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.hans.gronkhtv.data.AuthStore
 import dev.hans.gronkhtv.data.ProgressEntry
@@ -74,7 +70,6 @@ import dev.hans.gronkhtv.ui.components.ErrorBox
 import dev.hans.gronkhtv.ui.components.LoadingBox
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -84,20 +79,11 @@ private const val SEEK_STEP_MS = 10_000L
 private const val CONTROLS_TIMEOUT_MS = 4000L
 
 /**
- * Pendenter Kapitelsprung: Richtung + wie viele Kapitel uebersprungen werden
- * sollen (3 Kurztaps = 1 Kapitel, jeder weitere Tap ein weiteres). Vor dem
- * Sprung erscheint ein Bestaetigungs-Dialog - ein versehentlicher Mehrfach-Tap
- * soll nicht mitten im Video weiterspringen.
- */
-private data class ChapterJump(val dir: Int, val steps: Int)
-
-/**
  * Videoplayer mit komplett per Fernbedienung steuerbarem Overlay:
- *  - Links/Rechts: ±10 s je Tap (halten = beschleunigtes Spulen; 3+ schnelle
- *    Taps in eine Richtung = Kapitelsprung-Vorschlag mit Bestaetigungs-Dialog)
+ *  - Links/Rechts: ±10 s je Tap (halten = beschleunigtes Spulen)
  *  - Mitte: Play/Pause
  *  - Hoch/Runter: Bedienelemente einblenden
- *  - Kapitelliste als Overlay
+ *  - Kapitelliste als Overlay (nur dort kann man Kapitel ansteuern)
  *  - Fortschritt wird alle 5 Sekunden gespeichert und beim Verlassen
  *  - Sprite-Vorschau beim Spulen kann in den Einstellungen abgestellt werden
  */
@@ -114,7 +100,6 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     // Spul-Vorschau kann in den Einstellungen abgestellt werden (live wirksam)
     val scrubPreviewEnabled by settingsStore.scrubPreview.collectAsState(initial = true)
-    val chapterConfirmEnabled by settingsStore.chapterConfirm.collectAsState(initial = true)
 
     var video by remember { mutableStateOf<Video?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -130,10 +115,8 @@ fun PlayerScreen(
     // --- Spulen (Taste halten) ---
     // scrubDir: 0 = aus, +1 vor / -1 zurueck. Halten spuelt beschleunigt mit
     // Live-Vorschau (Sprite-Bild aus der *_preview.vtt); Loslassen springt
-    // zur Zielposition. Kurze Taps zaehlen: 1-2 Taps spulen +/-10 s je Tap
-    // (verzoegert ausgefuehrt), ab 3 Taps fragt der Bestaetigungs-Dialog
-    // nach vor dem Kapitelsprung - jeder weitere Tap traegt im Dialog ein
-    // Kapitel mehr nach.
+    // zur Zielposition. Ein kurzer Tap spult sofort +/-10 s. Kapitel steuert
+    // man ausschliesslich ueber den "Kapitel (N)"-Button.
     var scrubDir by remember { mutableStateOf(0) }
     var scrubTargetMs by remember { mutableStateOf(0L) }
     var scrubStartAt by remember { mutableStateOf(0L) }
@@ -145,18 +128,6 @@ fun PlayerScreen(
     // verraten, dass gehalten wurde. Damit das Loslassen nicht wie ein kurzer
     // Tap zaehlt, startet das Spulen dann ab der ORIGINAL-Druckzeit.
     var pendingDownAt by remember { mutableStateOf(0L) }
-    // Zaehler fuer schnelle Kurztaps; Ausfuehrung entprellt (debounce) nach
-    // dem letzten Tap, damit 1-2 Taps und Kapitelspruenge unterscheidbar sind.
-    val tapTracker = remember {
-        object {
-            var dir: Int = 0
-            var count: Int = 0
-            var lastAt: Long = 0L
-            var job: Job? = null
-        }
-    }
-    // Pendenter Kapitelsprung (nicht null = Bestaetigungs-Dialog offen).
-    var chapterJump by remember { mutableStateOf<ChapterJump?>(null) }
 
     val player = remember { ExoPlayer.Builder(context).build() }
     val rootFocus = remember { FocusRequester() }
@@ -205,129 +176,39 @@ fun PlayerScreen(
             "${if (deltaMs > 0) "+" else "−"}${abs(deltaMs) / 1000} s  →  ${formatDuration(target / 1000)}"
     }
 
-    // Kapiteluebersprung per Mehrfach-Tap (3+ kurze Taps in eine Richtung).
-    // Vorwaerts = erste Kapitelgrenze nach der aktuellen Position (kleiner
-    // Sicherheitsabstand, damit man am Kapitelstart nicht haengen bleibt);
-    // Rueckwaerts = Start des laufenden Kapitels, wenn man nicht schon kurz
-    // davor steht. Jeder weitere Tap springt ein Kapitel weiter/zurueck.
-    // Vor dem Sprung fragt der Bestaetigungs-Dialog nach (kein versehentlicher
-    // Wechsel, wenn man nur einpaarmal +/-10 s klicken wollte).
-    fun chapterName(c: Chapter): String = c.title ?: c.category?.title ?: "Kapitel"
-
-    /** Ziel-Kapitel fuer Richtung+Anzahl ermitteln; null, wenn keins erreichbar. */
-    fun resolveChapterJump(dir: Int, steps: Int): Chapter? {
-        val list = (video?.chapters ?: emptyList()).sortedBy { it.startOffset }
-        if (list.isEmpty()) return null
-        val posMs = player.currentPosition
-        return if (dir > 0) {
-            val next = list.filter { it.startOffset * 1000 > posMs + 800 }
-            // Kein weiteres Kapitel (z. B. vor dem letzten): kein Ziel statt
-            // coerceIn auf leeren Range (crashte sonst beim Dialog-Aufbau).
-            if (next.isEmpty()) null else next.getOrNull((steps - 1).coerceAtMost(next.size - 1))
-        } else {
-            val prev = list.filter { it.startOffset * 1000 <= posMs - 3000 }
-            prev.getOrNull((prev.size - steps).coerceAtLeast(0))
-        }
-    }
-
-    /** Bestaetigter Kapitelsprung ausfuehren (Feedback wie bei direktem Sprung). */
-    fun doChapterJump(dir: Int, steps: Int) {
-        val target = resolveChapterJump(dir, steps)
-        if (target == null) {
-            seekFeedback = if (dir > 0) "Kein weiteres Kapitel" else "Kein frueheres Kapitel"
-            return
-        }
-        val t = target.startOffset * 1000
-        player.seekTo(t)
-        positionMs = t
-        seekFeedback = if (dir > 0) {
-            "Kapitel: ${chapterName(target)}  →  ${formatDuration(t / 1000)}"
-        } else {
-            "Kapitel: ${chapterName(target)}  ←  ${formatDuration(t / 1000)}"
-        }
-    }
+    // Kapitel-Navigation laeuft ausschliesslich ueber den "Kapitel (N)"-
+    // Button (Overlay mit Kapitelliste); D-Pad-Richtungstasten spulen nur
+    // (Halten mit Beschleunigung, kurzer Tap = +/-10 s). Kein Kapitelsprung
+    // per Mehrfach-Taps - bei schnellem Tippen kam sonst ploetzlich die
+    // Kapitel-Abfrage und das Spulen verhuette sich dahinter.
 
     fun scrubGesture(event: androidx.compose.ui.input.key.KeyEvent, dir: Int) {
         when (event.nativeKeyEvent.action) {
             KeyEvent.ACTION_DOWN -> {
-                // Nur die PENDENTE Ausfuehrung stoppen (der naechste Tap
-                // re-armiert sie). Der Tap-Zaehler bleibt stehen - ein Reset
-                // hier wuerde jeden zweiten Druck wieder auf 1 werfen.
-                tapTracker.job?.cancel()
-                tapTracker.job = null
                 if (scrubDir != dir) {
                     // Erster Druck: Spuelmodus starten (Key-Repeats ignorieren)
                     // Wichtig: das Overlay nur beim ECHTEN Start auf
                     // falsch setzen - Fernbedienungen feuern im Halten
                     // laufend Repeat-Downs, und ein Reset bei jedem Repeat
-                    // liess das Spul-Dialog blinken.
+                    // liess das Spul-Overlay blinken.
                     scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = SystemClock.elapsedRealtime()
                     scrubTargetMs = player.currentPosition
                 }
             }
-            // Loslassen: Zielposition uebernehmen; sehr kurzer Tastendruck
-            // (< 400 ms) zahlt als Tap - 1-2 Taps = +/-10 s je Tap, ab 3 Taps
-            // = Kapitelsprung. Die Ausfuehrung entprellt nach dem letzten Tap.
+            // Loslassen: sehr kurzer Tastendruck (< 400 ms) = +/-10 s sofort,
+            // ein Halten (>= 400 ms, Overlay aktiv) springt beim Loslassen
+            // zur zuletzt gezeigten Zielposition.
             KeyEvent.ACTION_UP -> {
-                // Dialog offen: Halten/Taps gehoeren dem Dialog (keine
-                // versehentlichen Seeks hinter dem Bestaetigungsfenster).
-                if (chapterJump != null) {
-                    scrubDir = 0
-                    scrubOverlayLive = false
-                    tapTracker.count = 0
-                    tapTracker.dir = 0
-                    return
-                }
                 val heldMs = SystemClock.elapsedRealtime() - scrubStartAt
                 val targetViable = heldMs >= 400
                 scrubDir = 0
                 scrubOverlayLive = false
                 if (!targetViable) {
-                    // Kurztap. Die Taps entprellen 350 ms nach dem letzten Tap;
-                    // 1-2 Taps = +/-10 s, ab 3 Taps = Kapitelsprung-Dialog
-                    // (oder - bei abgestellter Bestaetigung - direkter Sprung).
-                    val now = SystemClock.elapsedRealtime()
-                    if (tapTracker.dir != dir || now - tapTracker.lastAt > 700L) {
-                        tapTracker.dir = dir
-                        tapTracker.count = 0
-                    }
-                    tapTracker.count++
-                    tapTracker.lastAt = now
-                    tapTracker.job?.cancel()
-                    tapTracker.job = scope.launch {
-                        delay(350)
-                        val taps = tapTracker.count
-                        val tapDir = tapTracker.dir
-                        tapTracker.count = 0
-                        if (taps <= 2) {
-                            seekBy(tapDir * SEEK_STEP_MS * taps)
-                        } else {
-                            // Ab 3 kurzen Taps Kapitelsprung: je nach Einstellung
-                            // sofort springen oder Ziel zuerst bestaetigen
-                            // lassen. Ohne erreichbares Kapitel nur Hinweis.
-                            val step = taps - 2
-                            if (resolveChapterJump(tapDir, step) == null) {
-                                seekFeedback =
-                                    if (tapDir > 0) "Kein weiteres Kapitel" else "Kein frueheres Kapitel"
-                            } else if (chapterConfirmEnabled) {
-                                chapterJump = ChapterJump(tapDir, step)
-                            } else {
-                                doChapterJump(tapDir, step)
-                                controlsTick++
-                            }
-                        }
-                    }
+                    // Kurztap = +/-10 s (ohne Kapitelsprung).
+                    seekBy(dir * SEEK_STEP_MS)
                 } else {
-                    // Halten beendet die Tap-Kette KOMPLETT (pendende Debounce-
-                    // Ausfuehrung included): Nach einem Halten erben die
-                    // naechsten Taps keine Vortaps mehr und zaehlen frisch -
-                    // sonst poppte spaeter ploetzlich der Kapitel-Dialog auf.
-                    tapTracker.job?.cancel()
-                    tapTracker.job = null
-                    tapTracker.count = 0
-                    tapTracker.dir = 0
                     val target = scrubTargetMs.coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
                     if (target != player.currentPosition) {
                         player.seekTo(target)
@@ -345,8 +226,8 @@ fun PlayerScreen(
      * Repeats) startet das Spulen trotzdem. Der echte DOWN ging schon an das
      * fokussierte Button verloren - deshalb wird hier die Druckzeit notiert
      * und beim ersten Repeat das Spulen ab dieser Zeit gefuehrt. Ohne das
-     * zaehlte das kurze Stueck bis zum Loslassen als Tap und nach mehrfachem
-     * Halten poppte ploetzlich der Kapitel-Dialog auf.
+     * zaehlte das kurze Stueck bis zum Loslassen als Kurztap und mehrfaches
+     * Halten spulte nur in Haepschen statt fluessig.
      */
     fun holdOrScrub(event: androidx.compose.ui.input.key.KeyEvent, dir: Int): Boolean {
         if (scrubDir != 0) {
@@ -558,8 +439,8 @@ fun PlayerScreen(
     }
 
     // --- Bedienelemente automatisch ausblenden ---
-    LaunchedEffect(controlsVisible, controlsTick, playing, chapterOverlay, chapterJump) {
-        if (controlsVisible && playing && !chapterOverlay && chapterJump == null) {
+    LaunchedEffect(controlsVisible, controlsTick, playing, chapterOverlay) {
+        if (controlsVisible && playing && !chapterOverlay) {
             delay(CONTROLS_TIMEOUT_MS)
             controlsVisible = false
         }
@@ -571,16 +452,12 @@ fun PlayerScreen(
         }
     }
 
-    // Kapitelsprung-Bestaetigung zuerst (Dialog abwarten, sonst Beenden gefaehrlich)
-    BackHandler(enabled = chapterJump != null) {
-        chapterJump = null
-        controlsTick++
-    }
-    BackHandler(enabled = chapterJump == null && chapterOverlay) {
+    // Kapitel-Overlay zuerst schliessen (sonst Beenden gefaehrlich)
+    BackHandler(enabled = chapterOverlay) {
         chapterOverlay = false
         controlsTick++
     }
-    BackHandler(enabled = chapterJump == null && !chapterOverlay) {
+    BackHandler(enabled = !chapterOverlay) {
         saveProgress()
         onExit()
     }
@@ -592,20 +469,10 @@ fun PlayerScreen(
                 .focusRequester(rootFocus)
                 // Nur fokusierbar, wenn die Bedienelemente zu sind: sonst mounted
                 // DPAD_UP den Fokus hier und CENTER clickt versehentlich "Beenden".
-                // Auch der Kapitelsprung-Dialog muss abgeschlossen sein.
-                .focusable(enabled = !controlsVisible && !chapterOverlay && chapterJump == null)
+                .focusable(enabled = !controlsVisible && !chapterOverlay)
                 .onPreviewKeyEvent { event ->
                     val keyCode = event.nativeKeyEvent.keyCode
-                    if (chapterJump != null) {
-                        // Bestaetigungs-Dialog offen: hier nur Medientasten;
-                        // Richtungstasten gehoeren den Dialog-Buttons (Fokus).
-                        when (keyCode) {
-                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlay(); true }
-                            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!playing) togglePlay(); true }
-                            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (playing) togglePlay(); true }
-                            else -> false
-                        }
-                    } else if (controlsVisible && !chapterOverlay &&
+                    if (controlsVisible && !chapterOverlay &&
                         (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
                         // Mit sichtbarer Leiste: Kurtaps verschieben den Fokus,
                         // Halten spult trotzdem (Repeats arm den Modus).
@@ -769,90 +636,6 @@ fun PlayerScreen(
                         )
                     }
 
-                    // Bestaetigungs-Dialog vor dem Kapitelsprung (ab 3 Kurztaps):
-                    // Ziel-Kapitel zeigen, Sprung muss bewusst bestaetigt werden.
-                    val jump = chapterJump
-                    if (jump != null) {
-                        val target = resolveChapterJump(jump.dir, jump.steps)
-                        val okFocus = remember { FocusRequester() }
-                        val cancelFocus = remember { FocusRequester() }
-                        LaunchedEffect(jump, target != null) {
-                            delay(120)
-                            if (target != null) okFocus.requestFocus() else cancelFocus.requestFocus()
-                        }
-                        Dialog(
-                            onDismissRequest = { chapterJump = null },
-                            properties = DialogProperties(usePlatformDefaultWidth = false),
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .padding(24.dp)
-                                    .width(440.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(24.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Text(
-                                        text = "Kapitelsprung",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    if (target == null) {
-                                        Text(
-                                            text = if (jump.dir > 0)
-                                                "Kein weiteres Kapitel erreichbar."
-                                            else
-                                                "Kein frueheres Kapitel erreichbar.",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                    } else {
-                                        Text(
-                                            text = if (jump.steps > 1)
-                                                "${jump.steps} Kapitel ${if (jump.dir > 0) "vorwaerts" else "zurueck"}?"
-                                            else
-                                                "Zum " + (if (jump.dir > 0) "naechsten" else "vorherigen") + " Kapitel springen?",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                        Text(
-                                            text = "${chapterName(target)}  ·  ${formatDuration(target.startOffset)}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Row(
-                                        horizontalArrangement = Arrangement.End,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                chapterJump = null
-                                                controlsTick++
-                                            },
-                                            modifier = Modifier.focusRequester(cancelFocus),
-                                        ) { Text("Abbrechen") }
-                                        Spacer(Modifier.width(12.dp))
-                                        Button(
-                                            onClick = {
-                                                doChapterJump(jump.dir, jump.steps)
-                                                chapterJump = null
-                                                controlsTick++
-                                            },
-                                            enabled = target != null,
-                                            modifier = Modifier.focusRequester(okFocus),
-                                        ) { Text("Springen") }
-                                    }
-                                    Text(
-                                        text = "Tipp: ZURÜCK-Taste bricht das Springen ab.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     // Kapitel-Overlay rechts
                     if (chapterOverlay) {
                         ChapterOverlay(
@@ -878,8 +661,8 @@ fun PlayerScreen(
     }
     // Fokusmanagement: aktiven Button (auch nach Re-Preparation) fokussieren,
     // solange die Leiste sichtbar ist; sonst den Root-Knoten für D-Pad-Seek.
-    LaunchedEffect(controlsVisible, chapterOverlay, chapterJump, controlsTick, video?.id) {
-        if (video == null || chapterJump != null) return@LaunchedEffect
+    LaunchedEffect(controlsVisible, chapterOverlay, controlsTick, video?.id) {
+        if (video == null) return@LaunchedEffect
         if (controlsVisible && !chapterOverlay) {
             delay(50)
             buttonFocuses.getOrNull(activeBtn)?.requestFocus()
