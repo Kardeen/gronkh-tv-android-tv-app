@@ -114,6 +114,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     // Spul-Vorschau kann in den Einstellungen abgestellt werden (live wirksam)
     val scrubPreviewEnabled by settingsStore.scrubPreview.collectAsState(initial = true)
+    val chapterConfirmEnabled by settingsStore.chapterConfirm.collectAsState(initial = true)
 
     var video by remember { mutableStateOf<Video?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -279,26 +280,9 @@ fun PlayerScreen(
                 scrubDir = 0
                 scrubOverlayLive = false
                 if (!targetViable) {
-                    // Kurztap. Ist der Kapitelsprung-Dialog offen, bedienen die
-                    // Taps ihn direkt (ohne Debounce-Wait): gleiche Richtung =
-                    // ein Kapitel mehr, andere Richtung = Dialog verwerfen.
-                    if (chapterJump != null) {
-                        // Nur als Fallback, falls der Dialog-Fokus noch nicht
-                        // steht: gleiche Logik wie im Dialog (kein Weitzaehlen
-                        // ueber das letzte Kapitel hinaus).
-                        val cj = chapterJump!!
-                        if (cj.dir == dir) {
-                            if (resolveChapterJump(cj.dir, cj.steps + 1) != null) {
-                                chapterJump = cj.copy(steps = cj.steps + 1)
-                            }
-                        } else {
-                            chapterJump = null
-                            controlsTick++
-                        }
-                        tapTracker.count = 0
-                        tapTracker.dir = 0
-                        return
-                    }
+                    // Kurztap. Die Taps entprellen 350 ms nach dem letzten Tap;
+                    // 1-2 Taps = +/-10 s, ab 3 Taps = Kapitelsprung-Dialog
+                    // (oder - bei abgestellter Bestaetigung - direkter Sprung).
                     val now = SystemClock.elapsedRealtime()
                     if (tapTracker.dir != dir || now - tapTracker.lastAt > 700L) {
                         tapTracker.dir = dir
@@ -315,21 +299,28 @@ fun PlayerScreen(
                         if (taps <= 2) {
                             seekBy(tapDir * SEEK_STEP_MS * taps)
                         } else {
-                            // Ab 3 kurzen Taps NICHT sofort springen: Ziel
-                            // vorschlagen und erst per Bestaetigung ausfuehren.
-                            // Ohne erreichbares Kapitel nur Hinweis statt
-                            // leerem Dialog.
+                            // Ab 3 kurzen Taps Kapitelsprung: je nach Einstellung
+                            // sofort springen oder Ziel zuerst bestaetigen
+                            // lassen. Ohne erreichbares Kapitel nur Hinweis.
                             val step = taps - 2
                             if (resolveChapterJump(tapDir, step) == null) {
                                 seekFeedback =
                                     if (tapDir > 0) "Kein weiteres Kapitel" else "Kein frueheres Kapitel"
-                            } else {
+                            } else if (chapterConfirmEnabled) {
                                 chapterJump = ChapterJump(tapDir, step)
+                            } else {
+                                doChapterJump(tapDir, step)
+                                controlsTick++
                             }
                         }
                     }
                 } else {
-                    // Halten beendet den Tap-Zaehler (Halten ist kein Tap).
+                    // Halten beendet die Tap-Kette KOMPLETT (pendende Debounce-
+                    // Ausfuehrung included): Nach einem Halten erben die
+                    // naechsten Taps keine Vortaps mehr und zaehlen frisch -
+                    // sonst poppte spaeter ploetzlich der Kapitel-Dialog auf.
+                    tapTracker.job?.cancel()
+                    tapTracker.job = null
                     tapTracker.count = 0
                     tapTracker.dir = 0
                     val target = scrubTargetMs.coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
@@ -740,34 +731,7 @@ fun PlayerScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .padding(24.dp)
-                                    .width(440.dp)
-                                    .onPreviewKeyEvent { ev ->
-                                        // Dialog steuert die Kapitelanzahl direkt
-                                        // per weiterem Tastentap: rechts = ein
-                                        // Kapitel mehr, links = Dialog verwerfen.
-                                        // Andere Tasten (CENTER/BACK) bleiben
-                                        // bei den Dialog-Buttons bzw. der Back-
-                                        // Logik.
-                                        if (chapterJump != null &&
-                                            ev.nativeKeyEvent.action == KeyEvent.ACTION_UP &&
-                                            (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-                                                ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
-                                        ) {
-                                            val dir = if (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
-                                            val cj = chapterJump
-                                            if (cj != null && cj.dir == dir) {
-                                                // Nur weit(er)-zaehlen, wenn es
-                                                // das Ziel-Kapitel auch gibt.
-                                                val more = resolveChapterJump(cj.dir, cj.steps + 1) != null
-                                                if (more) chapterJump = cj.copy(steps = cj.steps + 1)
-                                            } else {
-                                                chapterJump = null
-                                            }
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    },
+                                    .width(440.dp),
                             ) {
                                 Column(
                                     modifier = Modifier.padding(24.dp),

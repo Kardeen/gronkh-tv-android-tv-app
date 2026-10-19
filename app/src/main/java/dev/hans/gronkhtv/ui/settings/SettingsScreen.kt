@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
  * Aktuell:
  *  - Konto (Anmelden/Abmelden; bei eingeloggt Account-Name)
  *  - Vorschaubild beim Spulen an/aus (Sprite-Sheet im Player)
+ *  - Bestaetigungs-Dialog vor dem Kapitelsprung an/aus
  */
 @Composable
 fun SettingsScreen(
@@ -49,6 +50,7 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val scrubPreview by settingsStore.scrubPreview.collectAsState(initial = true)
+    val chapterConfirm by settingsStore.chapterConfirm.collectAsState(initial = true)
     val account = authStore.account
     var logoutBusy by remember { mutableStateOf(false) }
     var logoutError by remember { mutableStateOf<String?>(null) }
@@ -163,6 +165,43 @@ fun SettingsScreen(
                         .size(20.dp)
                         .clip(CircleShape)
                         .background(if (scrubPreview) GronkhGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
+        }
+
+        // Bestaetigungs-Dialog vor dem Kapitelsprung: ausgestellt springen
+        // 3+ Kurztaps sofort (Verhalten wie frueher ohne Nachfrage).
+        Button(
+            onClick = { scope.launch { settingsStore.setChapterConfirm(!chapterConfirm) } },
+            modifier = Modifier.width(640.dp).height(88.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Bestätigung vor Kapitelsprung",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Bei mehrfachem Links/Rechts tippen zuerst nachfragen, wohin gesprungen wird. Ausgestellt springt die App sofort zum Kapitel.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.size(16.dp))
+                Text(
+                    text = if (chapterConfirm) "An" else "Aus",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (chapterConfirm) GronkhGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.size(12.dp))
+                // Zustands-LED: gruen = an, grau = aus
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (chapterConfirm) GronkhGreen else MaterialTheme.colorScheme.onSurfaceVariant)
                 )
             }
         }
