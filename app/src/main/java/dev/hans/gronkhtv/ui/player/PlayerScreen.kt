@@ -127,6 +127,10 @@ fun PlayerScreen(
     var scrubDir by remember { mutableStateOf(0) }
     var scrubTargetMs by remember { mutableStateOf(0L) }
     var scrubStartAt by remember { mutableStateOf(0L) }
+    // Playhead beim ECHTEN Geste-Beginn (Loop-Anker): Fortsetzungen nach
+    // UP-DOWN-Nachhall/Phantom-UP rechnen mit demselben Anker und derselben
+    // Haltezeit weiter - sonst springt die Zielzeit auf den Playhead zurueck.
+    var scrubAnchorMs by remember { mutableStateOf(0L) }
     var spriteCues by remember { mutableStateOf<List<SpriteCue>>(emptyList()) }
     // Overlay nur ab 400 ms Halten zeigen (kurze Taps flackern sonst die Karte)
     var scrubOverlayLive by remember { mutableStateOf(false) }
@@ -277,10 +281,12 @@ fun PlayerScreen(
                     // Overlay nur beim ECHTEN Start auf falsch setzen - Repeats
                     // beruehren es nie, sonst blinkt es.
                     executePendingRelease()
+                    val anchor = player.currentPosition
                     scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = now
-                    scrubTargetMs = player.currentPosition
+                    scrubAnchorMs = anchor
+                    scrubTargetMs = anchor
                 }
             }
             // Loslassen: die Ausloesung pendiert 90 ms; kommt innerhalb der
@@ -335,10 +341,12 @@ fun PlayerScreen(
                     // stehenden Fortsetzungs-Zweige). Ein noch pendedes Los-
                     // lassen vom ersten Druck wird vorab ausgeloest.
                     executePendingRelease()
+                    val anchor = player.currentPosition
                     scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = pendingDownAt
-                    scrubTargetMs = player.currentPosition
+                    scrubAnchorMs = anchor
+                    scrubTargetMs = anchor
                 } else if (inGrace) {
                     // UP-DOWN-Nachhall / Phantom-UP: pendierte Ausloesung
                     // verwerfen und Geste unaufgeloest fortfuehren.
@@ -362,6 +370,7 @@ fun PlayerScreen(
                     scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = now
+                    scrubAnchorMs = player.currentPosition
                     scrubTargetMs = player.currentPosition
                 }
                 true
@@ -513,10 +522,12 @@ fun PlayerScreen(
     // Rueckwaerts gilt dieselbe Tempo-Kurve (Richtung kommt aus scrubDir).
     LaunchedEffect(scrubDir) {
         if (scrubDir == 0) return@LaunchedEffect
-        val base = player.currentPosition
-        val startedAt = SystemClock.elapsedRealtime()
         while (scrubDir != 0) {
-            val heldSec = (SystemClock.elapsedRealtime() - startedAt) / 1000f
+            // Anker und Haltezeit haengen AN DER GESTE, nicht am Loop: der
+            //Effekt startet bei jeder Fortsetzung (UP-DOWN-Nachhall bzw.
+            // Phantom-UP) neu - mit lokalen Werten sprang die Zielzeit
+            // jedes Mal auf den Playhead zurueck ("Zeiten resetten").
+            val heldSec = (SystemClock.elapsedRealtime() - scrubStartAt) / 1000f
             val distSec = when {
                 heldSec < 3.75f -> 8f * heldSec
                 heldSec < 13.75f -> 30f + 60f * (heldSec - 3.75f)
@@ -526,8 +537,8 @@ fun PlayerScreen(
             if (!scrubOverlayLive && heldSec >= 0.4f) scrubOverlayLive = true
             val dur = currentDurationMs()
             scrubTargetMs = if (dur > 0) {
-                (base + scrubDir * (distSec * 1000f)).roundToLong().coerceIn(0L, dur)
-            } else base
+                (scrubAnchorMs + scrubDir * (distSec * 1000f)).roundToLong().coerceIn(0L, dur)
+            } else scrubAnchorMs
             delay(40)
         }
     }
