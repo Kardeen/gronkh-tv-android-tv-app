@@ -140,6 +140,11 @@ fun PlayerScreen(
     var spriteCues by remember { mutableStateOf<List<SpriteCue>>(emptyList()) }
     // Overlay nur ab 400 ms Halten zeigen (kurze Taps flackern sonst die Karte)
     var scrubOverlayLive by remember { mutableStateOf(false) }
+    // Zeitpunkt des ersten NOTIERTEN DOWN bei sichtbarer Steuerleiste: dort
+    // wandert der echte DOWN an die Buttons verloren; erst die Key-Repeats
+    // verraten, dass gehalten wurde. Damit das Loslassen nicht wie ein kurzer
+    // Tap zaehlt, startet das Spulen dann ab der ORIGINAL-Druckzeit.
+    var pendingDownAt by remember { mutableStateOf(0L) }
     // Zaehler fuer schnelle Kurztaps; Ausfuehrung entprellt (debounce) nach
     // dem letzten Tap, damit 1-2 Taps und Kapitelspruenge unterscheidbar sind.
     val tapTracker = remember {
@@ -331,6 +336,43 @@ fun PlayerScreen(
                     seekFeedback = "→  ${formatDuration(target / 1000)}"
                 }
             }
+        }
+    }
+
+    /**
+     * Richtungstasten bei sichtbarer Steuerleiste: kurze Taps sollen frei
+     * bleiben fuer die Button-Navigation; ein HALTEN (erkennbar an Key-
+     * Repeats) startet das Spulen trotzdem. Der echte DOWN ging schon an das
+     * fokussierte Button verloren - deshalb wird hier die Druckzeit notiert
+     * und beim ersten Repeat das Spulen ab dieser Zeit gefuehrt. Ohne das
+     * zaehlte das kurze Stueck bis zum Loslassen als Tap und nach mehrfachem
+     * Halten poppte ploetzlich der Kapitel-Dialog auf.
+     */
+    fun holdOrScrub(event: androidx.compose.ui.input.key.KeyEvent, dir: Int): Boolean {
+        if (scrubDir != 0) {
+            // Schon am Spulen: alle weiteren Ereignisse gehoeren zur Geste.
+            scrubGesture(event, dir)
+            return true
+        }
+        return when {
+            event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                event.nativeKeyEvent.repeatCount > 0 -> {
+                // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
+                scrubOverlayLive = false
+                scrubDir = dir
+                scrubStartAt = pendingDownAt
+                scrubTargetMs = player.currentPosition
+                true
+            }
+            event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN -> {
+                pendingDownAt = SystemClock.elapsedRealtime()
+                false
+            }
+            event.nativeKeyEvent.action == KeyEvent.ACTION_UP -> {
+                pendingDownAt = 0L
+                false
+            }
+            else -> false
         }
     }
 
@@ -553,16 +595,31 @@ fun PlayerScreen(
                 // Auch der Kapitelsprung-Dialog muss abgeschlossen sein.
                 .focusable(enabled = !controlsVisible && !chapterOverlay && chapterJump == null)
                 .onPreviewKeyEvent { event ->
-                    if (chapterOverlay || controlsVisible || chapterJump != null) {
+                    val keyCode = event.nativeKeyEvent.keyCode
+                    if (chapterJump != null) {
+                        // Bestaetigungs-Dialog offen: hier nur Medientasten;
+                        // Richtungstasten gehoeren den Dialog-Buttons (Fokus).
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlay(); true }
+                            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!playing) togglePlay(); true }
+                            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (playing) togglePlay(); true }
+                            else -> false
+                        }
+                    } else if (controlsVisible && !chapterOverlay &&
+                        (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                        // Mit sichtbarer Leiste: Kurtaps verschieben den Fokus,
+                        // Halten spult trotzdem (Repeats arm den Modus).
+                        holdOrScrub(event, if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)
+                    } else if (chapterOverlay || controlsVisible) {
                         // Fokus-Navigation der Buttons nicht stoeren; nur Medientasten global.
-                        when (event.nativeKeyEvent.keyCode) {
+                        when (keyCode) {
                             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlay(); true }
                             KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!playing) togglePlay(); true }
                             KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (playing) togglePlay(); true }
                             else -> false
                         }
                     } else {
-                        when (event.nativeKeyEvent.keyCode) {
+                        when (keyCode) {
                             KeyEvent.KEYCODE_DPAD_LEFT -> { scrubGesture(event, -1); true }
                             KeyEvent.KEYCODE_DPAD_RIGHT -> { scrubGesture(event, +1); true }
                             KeyEvent.KEYCODE_DPAD_CENTER,
@@ -786,6 +843,11 @@ fun PlayerScreen(
                                             modifier = Modifier.focusRequester(okFocus),
                                         ) { Text("Springen") }
                                     }
+                                    Text(
+                                        text = "Tipp: ZURÜCK-Taste bricht das Springen ab.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
