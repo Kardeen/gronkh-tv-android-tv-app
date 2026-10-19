@@ -36,12 +36,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -313,14 +315,18 @@ fun PlayerScreen(
         }
     }
 
+    val focusManager = LocalFocusManager.current
+
     /**
-     * Richtungstasten bei sichtbarer Steuerleiste: kurze Taps sollen frei
-     * bleiben fuer die Button-Navigation; ein HALTEN (erkennbar an Key-
-     * Repeats) startet das Spulen trotzdem. Der echte DOWN ging schon an das
-     * fokussierte Button verloren - deshalb wird hier die Druckzeit notiert
-     * und beim ersten Repeat das Spulen ab dieser Zeit gefuehrt. Ohne das
-     * zaehlte das kurze Stueck bis zum Loslassen als Kurztap und mehrfaches
-     * Halten spulte nur in Haepschen statt fluessig.
+     * Richtungstasten bei sichtbarer Steuerleiste: Kurtaps verschieben den
+     * Fokus einen Button weiter, ein HALTEN (erkennbar an Key-Repeats)
+     * startet das Spulen. Beides muss getrennt laufen: Der Fokus-Highlight
+     * darf NIE beim Spulen mitwackeln (frueher huepfte er bei jedem
+     * Nachhall-DOWN einen Button weiter - Flackern vom Play-Button weg und
+     * zurueck). Deshalb werden hier ALLE Left/Right-Ereignisse konsumiert
+     * und der Tap-Schritt erst beim Loslassen manuell ausgeloest; die
+     * gependeten Loslass-Ausloesungen (Tap-Seek bzw. Haltsprung) laufen
+     * unveraendert weiter.
      */
     fun holdOrScrub(event: androidx.compose.ui.input.key.KeyEvent, dir: Int): Boolean {
         if (scrubDir != 0) {
@@ -328,63 +334,87 @@ fun PlayerScreen(
             scrubGesture(event, dir)
             return true
         }
-        return when {
-            event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                event.nativeKeyEvent.repeatCount > 0 -> {
-                val now = SystemClock.elapsedRealtime()
-                val inGrace = pendingReleaseDir == dir &&
-                    (now - pendingReleaseAt) <= SCRUB_RELEASE_GRACE_MS
-                if (pendingDownAt > 0L && now - pendingDownAt < 3000L) {
-                    // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
-                    // Nur frische Downs gelten hier (pendingDownAt ist nach
-                    // einem Phantom-UP bereits 0 und faellt in die unten
-                    // stehenden Fortsetzungs-Zweige). Ein noch pendedes Los-
-                    // lassen vom ersten Druck wird vorab ausgeloest.
-                    executePendingRelease()
-                    val anchor = player.currentPosition
-                    scrubOverlayLive = false
+        val action = event.nativeKeyEvent.action
+        val now = SystemClock.elapsedRealtime()
+        if (action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.repeatCount > 0) {
+            val inGrace = pendingReleaseDir == dir &&
+                (now - pendingReleaseAt) <= SCRUB_RELEASE_GRACE_MS
+            if (pendingDownAt > 0L && now - pendingDownAt < 3000L) {
+                // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
+                // Nur frische Downs gelten hier (pendingDownAt ist nach
+                // einem Phantom-UP bereits 0 und faellt in die unten
+                // stehenden Fortsetzungs-Zweige). Ein noch pendedes Los-
+                // lassen vom ersten Druck wird vorab ausgeloest.
+                executePendingRelease()
+                val anchor = player.currentPosition
+                scrubOverlayLive = false
+                scrubDir = dir
+                scrubStartAt = pendingDownAt
+                scrubAnchorMs = anchor
+                scrubTargetMs = anchor
+            } else if (inGrace) {
+                // UP-DOWN-Nachhall / Phantom-UP: pendierte Ausloesung
+                // verwerfen und Geste unaufgeloest fortfuehren.
+                discardPendingRelease()
+                if (scrubDir != dir) {
                     scrubDir = dir
-                    scrubStartAt = pendingDownAt
-                    scrubAnchorMs = anchor
-                    scrubTargetMs = anchor
-                } else if (inGrace) {
-                    // UP-DOWN-Nachhall / Phantom-UP: pendierte Ausloesung
-                    // verwerfen und Geste unaufgeloest fortfuehren.
-                    discardPendingRelease()
-                    if (scrubDir != dir) {
-                        scrubDir = dir
-                        if (now - scrubStartAt >= 400L) scrubOverlayLive = true
-                    }
-                } else if (now - scrubStartAt < 2000L) {
-                    // Phantom-UP mit weiterlaufender Taste (> 90 ms): ohne
-                    // Overlay-Reset fortsetzen (kein Flackern).
-                    discardPendingRelease()
-                    if (scrubDir != dir) {
-                        scrubDir = dir
-                        if (now - scrubStartAt >= 400L) scrubOverlayLive = true
-                    }
-                } else {
-                    // Veralteter Zustand ohne frischen Druck: trotzdem
-                    // starten, sonst entstaende eine riesen lange Haltezeit
-                    // aus der Boot-Uptime.
-                    scrubOverlayLive = false
-                    scrubDir = dir
-                    scrubStartAt = now
-                    scrubAnchorMs = player.currentPosition
-                    scrubTargetMs = player.currentPosition
+                    if (now - scrubStartAt >= 400L) scrubOverlayLive = true
                 }
-                true
+            } else if (now - scrubStartAt < 2000L) {
+                // Phantom-UP mit weiterlaufender Taste (> 90 ms): ohne
+                // Overlay-Reset fortsetzen (kein Flackern).
+                discardPendingRelease()
+                if (scrubDir != dir) {
+                    scrubDir = dir
+                    if (now - scrubStartAt >= 400L) scrubOverlayLive = true
+                }
+            } else {
+                // Veralteter Zustand ohne frischen Druck: trotzdem
+                // starten, sonst entstaende eine riesen lange Haltezeit
+                // aus der Boot-Uptime.
+                scrubOverlayLive = false
+                scrubDir = dir
+                scrubStartAt = now
+                scrubAnchorMs = player.currentPosition
+                scrubTargetMs = player.currentPosition
             }
-            event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN -> {
-                pendingDownAt = SystemClock.elapsedRealtime()
-                false
-            }
-            event.nativeKeyEvent.action == KeyEvent.ACTION_UP -> {
-                pendingDownAt = 0L
-                false
-            }
-            else -> false
+            return true
         }
+        if (action == KeyEvent.ACTION_DOWN) {
+            val inGrace = pendingReleaseDir == dir &&
+                (now - pendingReleaseAt) <= SCRUB_RELEASE_GRACE_MS
+            if (inGrace && pendingReleaseIsTap) {
+                // Nachhall nach Kurtap: pendierte Ausloesung sofort anwenden.
+                // Kein neuer Tap-Kandidat - der Bounce-UP darf nicht noch-
+                // mal navigieren (sonst doppelte Fokus-Schritte pro Tap).
+                executePendingRelease()
+                return true
+            }
+            if (inGrace) {
+                // Nachhall nach Halten: Geste ohne Overlay-Reset fortsetzen
+                // (Anker/Haltezeit bleiben an der urspruenglichen Geste).
+                discardPendingRelease()
+                scrubDir = dir
+                if (now - scrubStartAt >= 400L) scrubOverlayLive = true
+                return true
+            }
+            // Tap-Kandidat: Druck konsumieren, damit der Fokus nie schon
+            // beim Drucken wandert; der Schritt folgt beim Loslassen.
+            pendingDownAt = now
+            return true
+        }
+        if (action == KeyEvent.ACTION_UP) {
+            val wasTap = pendingDownAt > 0L && now - pendingDownAt < 3000L
+            pendingDownAt = 0L
+            if (wasTap) {
+                // Kurtap: Fokus einen Button in Druckrichtung verschieben.
+                focusManager.moveFocus(
+                    if (dir > 0) FocusDirection.Right else FocusDirection.Left
+                )
+            }
+            return true
+        }
+        return false
     }
 
     // --- Qualitaetswahl ---
@@ -506,10 +536,12 @@ fun PlayerScreen(
     }
 
     // --- Positions-Ticker für die UI ---
+    // 250 ms: Label und Balken laufen sonst in halben Sekunden-Schritten
+    // und wirken beim Lesen gelaehmt.
     LaunchedEffect(player) {
         while (true) {
             positionMs = player.currentPosition
-            delay(500)
+            delay(250)
         }
     }
 
