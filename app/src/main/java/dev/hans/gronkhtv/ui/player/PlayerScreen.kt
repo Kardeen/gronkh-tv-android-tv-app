@@ -183,21 +183,35 @@ fun PlayerScreen(
         when (event.nativeKeyEvent.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (scrubDir != dir) {
-                    // Erster Druck: Spuelmodus starten (Key-Repeats ignorieren)
-                    // Wichtig: das Overlay nur beim ECHTEN Start auf
-                    // falsch setzen - Fernbedienungen feuern im Halten
-                    // laufend Repeat-Downs, und ein Reset bei jedem Repeat
-                    // liess das Spul-Overlay blinken.
-                    scrubOverlayLive = false
-                    scrubDir = dir
-                    scrubStartAt = SystemClock.elapsedRealtime()
-                    scrubTargetMs = player.currentPosition
+                    if (event.nativeKeyEvent.repeatCount > 0 &&
+                        SystemClock.elapsedRealtime() - scrubStartAt < 2000L
+                    ) {
+                        // Phantom-UP bei gehaltener Taste: Repeats gibt es nur,
+                        // solange die Taste physisch unten ist - also kein neuer
+                        // Druck. Die Geste einfach fortfuehren (Overlay und
+                        // Tempo unberuehrt); ein Neustart liess das Overlay
+                        // zwischen Phantom-UP und naechstem Repeat jedes Mal
+                        // neu aufdunkeln -> Flackern beim Halten.
+                        scrubDir = dir
+                    } else {
+                        // Echter erster Druck: Spuelmodus starten (Key-Repeats
+                        // ignorieren, siehe Fix aus 3144c22). Wichtig: das
+                        // Overlay nur beim ECHTEN Start auf falsch setzen -
+                        // Repeat-Downs beruehren es nie, sonst blinkt es.
+                        scrubOverlayLive = false
+                        scrubDir = dir
+                        scrubStartAt = SystemClock.elapsedRealtime()
+                        scrubTargetMs = player.currentPosition
+                    }
                 }
             }
             // Loslassen: sehr kurzer Tastendruck (< 400 ms) = +/-10 s sofort,
             // ein Halten (>= 400 ms, Overlay aktiv) springt beim Loslassen
             // zur zuletzt gezeigten Zielposition.
             KeyEvent.ACTION_UP -> {
+                // Streupende UPs ohne laufende Geste ignorieren (sonst
+                // veraltete scrubTargetMs angewandt).
+                if (scrubDir == 0) return
                 val heldMs = SystemClock.elapsedRealtime() - scrubStartAt
                 val targetViable = heldMs >= 400
                 scrubDir = 0
@@ -237,11 +251,32 @@ fun PlayerScreen(
         return when {
             event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
                 event.nativeKeyEvent.repeatCount > 0 -> {
-                // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
-                scrubOverlayLive = false
-                scrubDir = dir
-                scrubStartAt = pendingDownAt
-                scrubTargetMs = player.currentPosition
+                val now = SystemClock.elapsedRealtime()
+                if (pendingDownAt > 0L && now - pendingDownAt < 3000L) {
+                    // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
+                    // Nur frische Downs gelten hier: pendingDownAt ist nach
+                    // einem Phantom-UP bereits 0 und faellt in den unteren
+                    // Resume-Zweig.
+                    scrubOverlayLive = false
+                    scrubDir = dir
+                    scrubStartAt = pendingDownAt
+                    scrubTargetMs = player.currentPosition
+                } else if (now - scrubStartAt < 2000L) {
+                    // Phantom-UP mitten im Halten: Geste fortsetzen, Overlay
+                    // und Tempo-Kurve bleiben unberuehrt (kein Flackern).
+                    // Repeats kommen nur bei noch unten gehaltener Taste.
+                    if (scrubDir != dir) {
+                        scrubDir = dir
+                    }
+                } else {
+                    // Veralteter Zustand ohne frischen Druck: trotzdem
+                    // starten, sonst entstaende eine riesen lange Haltezeit
+                    // aus der Boot-Uptime.
+                    scrubOverlayLive = false
+                    scrubDir = dir
+                    scrubStartAt = now
+                    scrubTargetMs = player.currentPosition
+                }
                 true
             }
             event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN -> {
