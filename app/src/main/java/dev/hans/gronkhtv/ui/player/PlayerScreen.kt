@@ -69,12 +69,19 @@ import dev.hans.gronkhtv.ui.components.ErrorBox
 import dev.hans.gronkhtv.ui.components.LoadingBox
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 
 private const val SEEK_STEP_MS = 10_000L
 private const val CONTROLS_TIMEOUT_MS = 4000L
+// Frist fuer pendierte Loslass-Ausloesungen: UP-DOWN-Nachhall von Fernbe-
+// dienungen (Bluetooth-Bouncen) kommende Downs innerhalb dieser Zeit sol-
+// len die Geste fortsetzen, nicht neu starten (neue Starts dunkelten das
+// Overlay staendig ab -> Flackern beim Halten). Menschen tippen deutlich
+// langsamer, echte Doppel-Taps flushen nach diesem Fristablauf normal.
+private const val SCRUB_RELEASE_GRACE_MS = 90L
 
 /**
  * Videoplayer mit komplett per Fernbedienung steuerbarem Overlay:
@@ -129,6 +136,19 @@ fun PlayerScreen(
     // Tap zaehlt, startet das Spulen dann ab der ORIGINAL-Druckzeit.
     var pendingDownAt by remember { mutableStateOf(0L) }
 
+    // Pendierte Loslass-Ausloesung (Release-Fenster):
+    // Jedes UP spult NICHT sofort - es meldet die Ausloesung an und wartet
+    // SCRUB_RELEASE_GRACE_MS. Kommt innerhalb der Frist ein DOWN derselben
+    // Richtung (Phantom-UP bzw. UP-DOWN-Nachhall bei gehaltener Taste),
+    // wird die Ausloesung verworfen und die Geste unveraendert fortgesetzt
+    // (kein Overlay-Blink, keine +10-s-Mehrfachausloesungen). Ohne Nachhall
+    // loest die Frist aus - fuer Tap (+/-10 s) wie fuer Haltsprung (Ziel).
+    var pendingReleaseDir by remember { mutableStateOf(0) }
+    var pendingReleaseIsTap by remember { mutableStateOf(false) }
+    var pendingReleaseTargetMs by remember { mutableStateOf(0L) }
+    var pendingReleaseAt by remember { mutableStateOf(0L) }
+    var pendingReleaseJob by remember { mutableStateOf<Job?>(null) }
+
     val player = remember { ExoPlayer.Builder(context).build() }
     val rootFocus = remember { FocusRequester() }
     // Eigener Fokus-Anker je Button (0=−10s,1=Play,2=+10s,3=Kapitel,4=Qualität,5=Beenden),
@@ -173,6 +193,49 @@ fun PlayerScreen(
         positionMs = target
     }
 
+    // Pendente Loslass-Ausloesung abbrechen (Nachhall/Bounce im Halten).
+    fun discardPendingRelease() {
+        pendingReleaseJob?.cancel()
+        pendingReleaseJob = null
+        pendingReleaseDir = 0
+        pendingReleaseIsTap = false
+        pendingReleaseTargetMs = 0L
+        pendingReleaseAt = 0L
+    }
+
+    // Pendierte Loslass-Ausloesung ausfuehren: Tap = +/-10 s, Haltsprung =
+    // zur zuletzt gezeigten Zielposition. Danach ist das Overlay zu.
+    fun executePendingRelease() {
+        val relDir = pendingReleaseDir
+        val isTap = pendingReleaseIsTap
+        val target = pendingReleaseTargetMs
+        discardPendingRelease()
+        if (relDir == 0) return
+        if (isTap) {
+            seekBy(relDir * SEEK_STEP_MS)
+        } else {
+            val t = target.coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
+            if (t != player.currentPosition) {
+                player.seekTo(t)
+                positionMs = t
+            }
+        }
+        scrubOverlayLive = false
+    }
+
+    // Loslassen INS Frist-Fenster melden; erst ohne Nachhall loest es aus.
+    fun schedulePendingRelease(dir: Int, isTap: Boolean, targetMs: Long) {
+        pendingReleaseDir = dir
+        pendingReleaseIsTap = isTap
+        pendingReleaseTargetMs = targetMs
+        pendingReleaseAt = SystemClock.elapsedRealtime()
+        pendingReleaseJob?.cancel()
+        pendingReleaseJob = scope.launch {
+            delay(SCRUB_RELEASE_GRACE_MS)
+            if (pendingReleaseDir == dir) executePendingRelease()
+        }
+    }
+
     // Kapitel-Navigation laeuft ausschliesslich ueber den "Kapitel (N)"-
     // Button (Overlay mit Kapitelliste); D-Pad-Richtungstasten spulen nur
     // (Halten mit Beschleunigung, kurzer Tap = +/-10 s). Kein Kapitelsprung
@@ -182,32 +245,48 @@ fun PlayerScreen(
     fun scrubGesture(event: androidx.compose.ui.input.key.KeyEvent, dir: Int) {
         when (event.nativeKeyEvent.action) {
             KeyEvent.ACTION_DOWN -> {
-                if (scrubDir != dir) {
-                    if (event.nativeKeyEvent.repeatCount > 0 &&
-                        SystemClock.elapsedRealtime() - scrubStartAt < 2000L
-                    ) {
-                        // Phantom-UP bei gehaltener Taste: Repeats gibt es nur,
-                        // solange die Taste physisch unten ist - also kein neuer
-                        // Druck. Die Geste einfach fortfuehren (Overlay und
-                        // Tempo unberuehrt); ein Neustart liess das Overlay
-                        // zwischen Phantom-UP und naechstem Repeat jedes Mal
-                        // neu aufdunkeln -> Flackern beim Halten.
+                val now = SystemClock.elapsedRealtime()
+                val inGrace = pendingReleaseDir == dir &&
+                    (now - pendingReleaseAt) <= SCRUB_RELEASE_GRACE_MS
+                if (inGrace) {
+                    // UP-DOWN-Nachhall / Phantom-UP im Halten: das pendierte
+                    // Loslassen verwerfen und die Geste unaufgeloest fort-
+                    // fuehren (Overlay bleibt an). Neue Starts hier wuerden
+                    // das Overlay immer wieder abdunkeln -> Flackern beim
+                    // Halten.
+                    discardPendingRelease()
+                    if (scrubDir != dir) {
                         scrubDir = dir
-                    } else {
-                        // Echter erster Druck: Spuelmodus starten (Key-Repeats
-                        // ignorieren, siehe Fix aus 3144c22). Wichtig: das
-                        // Overlay nur beim ECHTEN Start auf falsch setzen -
-                        // Repeat-Downs beruehren es nie, sonst blinkt es.
-                        scrubOverlayLive = false
-                        scrubDir = dir
-                        scrubStartAt = SystemClock.elapsedRealtime()
-                        scrubTargetMs = player.currentPosition
+                        if (now - scrubStartAt >= 400L) scrubOverlayLive = true
                     }
+                } else if (event.nativeKeyEvent.repeatCount > 0 &&
+                    now - scrubStartAt < 2000L
+                ) {
+                    // Phantom-UP mit spaeter weiterlaufender Taste (> 90 ms):
+                    // Geste ohne Overlay-Reset fortsetzen (Repeat gibts nur
+                    // bei noch unten gehaltener Taste - kein neuer Druck).
+                    // Siehe auch Fix aus 3144c22.
+                    discardPendingRelease()
+                    if (scrubDir != dir) {
+                        scrubDir = dir
+                        if (now - scrubStartAt >= 400L) scrubOverlayLive = true
+                    }
+                } else {
+                    // Echter erster Druck: angehaengte Ausloesung flushen und
+                    // Spuelmodus neu starten (Key-Repeats ignorieren). Das
+                    // Overlay nur beim ECHTEN Start auf falsch setzen - Repeats
+                    // beruehren es nie, sonst blinkt es.
+                    executePendingRelease()
+                    scrubOverlayLive = false
+                    scrubDir = dir
+                    scrubStartAt = now
+                    scrubTargetMs = player.currentPosition
                 }
             }
-            // Loslassen: sehr kurzer Tastendruck (< 400 ms) = +/-10 s sofort,
-            // ein Halten (>= 400 ms, Overlay aktiv) springt beim Loslassen
-            // zur zuletzt gezeigten Zielposition.
+            // Loslassen: die Ausloesung pendiert 90 ms; kommt innerhalb der
+            // Frist ein DOWN derselben Richtung zurueck (Bounce), gilt der
+            // UP als Phantom und die Geste laeuft weiter. Sonst loest die
+            // Frist aus: +10 s (Kurztap) bzw. Zielposition des Haltsprungs.
             KeyEvent.ACTION_UP -> {
                 // Streupende UPs ohne laufende Geste ignorieren (sonst
                 // veraltete scrubTargetMs angewandt).
@@ -215,19 +294,14 @@ fun PlayerScreen(
                 val heldMs = SystemClock.elapsedRealtime() - scrubStartAt
                 val targetViable = heldMs >= 400
                 scrubDir = 0
-                scrubOverlayLive = false
-                if (!targetViable) {
-                    // Kurztap = +/-10 s (ohne Kapitelsprung).
-                    seekBy(dir * SEEK_STEP_MS)
+                if (targetViable) {
+                    // Halten: Overlay bleibt durch das kurze Fristfenster an
+                    // (sonst dunkelte es bei Phantom-UPs kurz ab); nach der
+                    // Frist liegt der Zielsprung an und es blendet zu.
+                    schedulePendingRelease(dir, false, scrubTargetMs)
                 } else {
-                    // Kein zusaetzlicher Seek-Chip mehr: Das Overlay hat die
-                    // Zielzeit schon gezeigt, der Sprung ist am Fortschritts-
-                    // balken sichtbar.
-                    val target = scrubTargetMs.coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
-                    if (target != player.currentPosition) {
-                        player.seekTo(target)
-                        positionMs = target
-                    }
+                    scrubOverlayLive = false
+                    schedulePendingRelease(dir, true, 0L)
                 }
             }
         }
@@ -252,21 +326,34 @@ fun PlayerScreen(
             event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
                 event.nativeKeyEvent.repeatCount > 0 -> {
                 val now = SystemClock.elapsedRealtime()
+                val inGrace = pendingReleaseDir == dir &&
+                    (now - pendingReleaseAt) <= SCRUB_RELEASE_GRACE_MS
                 if (pendingDownAt > 0L && now - pendingDownAt < 3000L) {
                     // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
-                    // Nur frische Downs gelten hier: pendingDownAt ist nach
-                    // einem Phantom-UP bereits 0 und faellt in den unteren
-                    // Resume-Zweig.
+                    // Nur frische Downs gelten hier (pendingDownAt ist nach
+                    // einem Phantom-UP bereits 0 und faellt in die unten
+                    // stehenden Fortsetzungs-Zweige). Ein noch pendedes Los-
+                    // lassen vom ersten Druck wird vorab ausgeloest.
+                    executePendingRelease()
                     scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = pendingDownAt
                     scrubTargetMs = player.currentPosition
-                } else if (now - scrubStartAt < 2000L) {
-                    // Phantom-UP mitten im Halten: Geste fortsetzen, Overlay
-                    // und Tempo-Kurve bleiben unberuehrt (kein Flackern).
-                    // Repeats kommen nur bei noch unten gehaltener Taste.
+                } else if (inGrace) {
+                    // UP-DOWN-Nachhall / Phantom-UP: pendierte Ausloesung
+                    // verwerfen und Geste unaufgeloest fortfuehren.
+                    discardPendingRelease()
                     if (scrubDir != dir) {
                         scrubDir = dir
+                        if (now - scrubStartAt >= 400L) scrubOverlayLive = true
+                    }
+                } else if (now - scrubStartAt < 2000L) {
+                    // Phantom-UP mit weiterlaufender Taste (> 90 ms): ohne
+                    // Overlay-Reset fortsetzen (kein Flackern).
+                    discardPendingRelease()
+                    if (scrubDir != dir) {
+                        scrubDir = dir
+                        if (now - scrubStartAt >= 400L) scrubOverlayLive = true
                     }
                 } else {
                     // Veralteter Zustand ohne frischen Druck: trotzdem
