@@ -190,7 +190,10 @@ fun PlayerScreen(
                     // Wichtig: das Overlay nur beim ECHTEN Start auf
                     // falsch setzen - Fernbedienungen feuern im Halten
                     // laufend Repeat-Downs, und ein Reset bei jedem Repeat
-                    // liess das Spul-Overlay blinken.
+                    // liess das Spul-Overlay blinken. Gleichzeitig den alten
+                    // Seek-Chip wegnehmen: sobald gespult wird, gehoert die
+                    // Anzeige allein dem Spul-Overlay.
+                    seekFeedback = null
                     scrubOverlayLive = false
                     scrubDir = dir
                     scrubStartAt = SystemClock.elapsedRealtime()
@@ -209,12 +212,14 @@ fun PlayerScreen(
                     // Kurztap = +/-10 s (ohne Kapitelsprung).
                     seekBy(dir * SEEK_STEP_MS)
                 } else {
+                    // Kein zusaetzlicher Seek-Chip mehr: Das Overlay hat die
+                    // Zielzeit schon gezeigt, der Sprung ist am Fortschritts-
+                    // balken sichtbar.
                     val target = scrubTargetMs.coerceIn(0L, currentDurationMs().coerceAtLeast(0L))
                     if (target != player.currentPosition) {
                         player.seekTo(target)
                         positionMs = target
                     }
-                    seekFeedback = "→  ${formatDuration(target / 1000)}"
                 }
             }
         }
@@ -239,6 +244,8 @@ fun PlayerScreen(
             event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
                 event.nativeKeyEvent.repeatCount > 0 -> {
                 // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
+                // Alt-Seek-Chip entfernen - ab jetzt zeigt nur noch das Overlay.
+                seekFeedback = null
                 scrubOverlayLive = false
                 scrubDir = dir
                 scrubStartAt = pendingDownAt
