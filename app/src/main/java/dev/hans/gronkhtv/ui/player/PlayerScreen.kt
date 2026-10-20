@@ -251,13 +251,19 @@ fun PlayerScreen(
 
     // Kurztap einreihen: gleiche Richtung innerhalb der Serie zaehlt weiter,
     // ein Richtungswechsel oder zu grosser Abstand beginnt eine neue Serie
-    // (gleiches Verhalten wie der Tap-Zaehler aus 3144c22). armFlush=false
+    // (gleiches Verhalten wie der Tap-Zaehler aus 3144c22). Die alte Serie
+    // wird dabei angewendet, nicht verworfen - sonst ginge z. B. bei einem
+    // schnellen RIGHT-then-LEFT der erste +10-s-Seek verloren. armFlush=false
     // sammelt nur (z. B. wenn direkt danach ein neuer Druck beginnt und erst
     // dessen UP ueber die Ausfuehrung entscheidet).
     fun queueTapSeek(dir: Int, armFlush: Boolean = true) {
         val now = SystemClock.elapsedRealtime()
         if (tapDir != dir || now - tapLastAt > 700L) {
-            discardTapSeries()
+            if (tapCount > 0) {
+                flushTapSeries()
+            } else {
+                discardTapSeries()
+            }
             tapDir = dir
         }
         tapCount++
