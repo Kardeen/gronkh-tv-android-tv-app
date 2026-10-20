@@ -458,7 +458,8 @@ fun PlayerScreen(
         val now = SystemClock.elapsedRealtime()
         if (action == KeyEvent.ACTION_DOWN) {
             // Neue Taste: laufenden Tap-Flush anhalten (Serie bleibt stehen,
-            // das naechste UP re-armiert sie).
+            // das naechste UP wendet sie an). Sonst funkte der Auto-Flush
+            // waehrend der Fokus-Navigation dazwischen.
             tapFlushJob?.cancel()
             tapFlushJob = null
         }
@@ -547,6 +548,10 @@ fun PlayerScreen(
                 focusManager.moveFocus(
                     if (dir > 0) FocusDirection.Right else FocusDirection.Left
                 )
+                // Der DOWN hat den Auto-Flush angehalten; hier nachholen.
+                // Sonst ginge ein bereits getippter Seek verloren und die
+                // alte Serie liefe in einen spaeteren Tap hinein.
+                flushTapSeries()
             }
             return true
         }
