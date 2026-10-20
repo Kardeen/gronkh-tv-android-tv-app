@@ -78,10 +78,10 @@ import kotlin.math.roundToLong
 
 private const val SEEK_STEP_MS = 10_000L
 private const val CONTROLS_TIMEOUT_MS = 4000L
-// Frist fuer pendierte Loslass-Ausloesungen: UP-DOWN-Nachhall von Fernbe-
-// dienungen (Bluetooth-Bouncen) kommende Downs innerhalb dieser Zeit sol-
-// len die Geste fortsetzen, nicht neu starten (neue Starts dunkelten das
-// Overlay staendig ab -> Flackern beim Halten). Menschen tippen deutlich
+// Frist fuer pendierte Loslass-Ausloesungen bei Kurztaps: UP-DOWN-Nachhall
+// von Fernbedienungen (Bluetooth-Bouncen) kommende Downs innerhalb dieser
+// Zeit sollen die Geste fortsetzen, nicht neu starten (neue Starts dunkelten
+// das Overlay staendig ab -> Flackern beim Halten). Menschen tippen deutlich
 // langsamer, echte Doppel-Taps flushen nach diesem Fristablauf normal.
 private const val SCRUB_RELEASE_GRACE_MS = 90L
 // Nachhall-Fenster nach dem Ausloesen: Bluetooth-Bounces koennen deutlich
@@ -90,6 +90,11 @@ private const val SCRUB_RELEASE_GRACE_MS = 90L
 // spaeter Repeat in den Neustart-Zweig und loeste mitten im Halten einen
 // echten Seek aus (sichtbarer Haenger + Reset der Spulzeit).
 private const val SCRUB_RESUME_WINDOW_MS = 1000L
+// Halten darf erst nach dem Nachhall-Fenster springen: sonst fuehrt ein
+// spaeter Repeat-DOWN (Taste weiterhin unten) nach dem Auto-Release zu einem
+// Seek mitten im Halten; das Overlay waere kurz aus und die Zielzeit spraenge.
+// Ein Repeat innerhalb dieser Frist setzt die Geste stattdessen ohne Seek fort.
+private const val SCRUB_HOLD_RELEASE_GRACE_MS = SCRUB_RESUME_WINDOW_MS
 // Sammelfenster fuer Kurztaps: mehrere Taps in dieselbe Richtung werden zu
 // EINEM Seek gebuendelt. Ein Seek pro Tap unterbricht sonst jedes Mal den
 // laufenden HLS-Ladevorgang (Ruckeln beim schnellen Tippen).
@@ -311,6 +316,9 @@ fun PlayerScreen(
     }
 
     // Loslassen INS Frist-Fenster melden; erst ohne Nachhall loest es aus.
+    // Kurztaps warten nur 90 ms (der Seek wird ohnehin 180 ms gebuendelt),
+    // Haltegesten dagegen das ganze Nachhall-Fenster: ein spaeter Repeat-DOWN
+    // darf den Zielsprung nicht mitten im Halten ausloesen.
     fun schedulePendingRelease(dir: Int, isTap: Boolean, targetMs: Long) {
         pendingReleaseDir = dir
         pendingReleaseIsTap = isTap
@@ -318,7 +326,7 @@ fun PlayerScreen(
         pendingReleaseAt = SystemClock.elapsedRealtime()
         pendingReleaseJob?.cancel()
         pendingReleaseJob = scope.launch {
-            delay(SCRUB_RELEASE_GRACE_MS)
+            delay(if (isTap) SCRUB_RELEASE_GRACE_MS else SCRUB_HOLD_RELEASE_GRACE_MS)
             if (pendingReleaseDir == dir) executePendingRelease()
         }
     }
