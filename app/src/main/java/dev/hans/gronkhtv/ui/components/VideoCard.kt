@@ -120,12 +120,15 @@ fun VideoCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
-                        text = "${formatViews(video.views)} Aufrufe",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
+                // Aufrufe in eigener Zeile: in schmalen Raster-Zellen bündelt
+                // die sonstige Meta-Zeile sonst Zeichen für Zeichen um.
+                Text(
+                    text = "${formatViews(video.views)} Aufrufe",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
     }

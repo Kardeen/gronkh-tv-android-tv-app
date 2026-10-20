@@ -60,6 +60,7 @@ private data class HomeUiState(
 @Composable
 fun HomeScreen(
     onOpenAll: () -> Unit,
+    onOpenVideothek: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -107,6 +108,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.width(16.dp))
                 Button(onClick = onOpenAll) { Text("Alle Streams") }
+                Button(onClick = onOpenVideothek) { Text("Videothek") }
                 Button(onClick = onOpenSearch) { Text("Suche") }
                 Button(onClick = onOpenCategories) { Text("Kategorien") }
                 Button(onClick = onOpenSettings) { Text("Einstellungen") }

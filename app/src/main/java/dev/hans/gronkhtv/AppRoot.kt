@@ -22,6 +22,7 @@ import dev.hans.gronkhtv.nav.PlayerRoute
 import dev.hans.gronkhtv.nav.Route
 import dev.hans.gronkhtv.nav.SearchRoute
 import dev.hans.gronkhtv.nav.SettingsRoute
+import dev.hans.gronkhtv.nav.VideothekRoute
 import dev.hans.gronkhtv.nav.rememberNavState
 import dev.hans.gronkhtv.ui.browse.BrowseScreen
 import dev.hans.gronkhtv.ui.categories.CategoriesScreen
@@ -32,6 +33,7 @@ import dev.hans.gronkhtv.ui.login.LoginScreen
 import dev.hans.gronkhtv.ui.player.PlayerScreen
 import dev.hans.gronkhtv.ui.search.SearchScreen
 import dev.hans.gronkhtv.ui.settings.SettingsScreen
+import dev.hans.gronkhtv.ui.videothek.VideothekScreen
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -99,6 +101,7 @@ fun AppRoot() {
         when (route) {
             is HomeRoute -> HomeScreen(
                 onOpenAll = { nav.push(BrowseRoute()) },
+                onOpenVideothek = { nav.push(VideothekRoute) },
                 onOpenSearch = { nav.push(SearchRoute) },
                 onOpenCategories = { nav.push(CategoriesRoute) },
                 onOpenSettings = { nav.push(SettingsRoute) },
@@ -110,6 +113,10 @@ fun AppRoot() {
             )
 
             is BrowseRoute -> BrowseScreen(
+                onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
+            )
+
+            is VideothekRoute -> VideothekScreen(
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
             )
 

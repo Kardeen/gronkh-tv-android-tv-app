@@ -14,7 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -170,6 +172,51 @@ object GronkhApi {
             put("sort", "date")
             put("page", page)
             if (q.isNotEmpty()) put("query", q)
+        }.toString()
+        val body = httpPostJson("$BASE/videos/search", payload)
+        return json.decodeFromString<PagedVideos>(body)
+    }
+
+    /**
+     * Videothek-Abfrage (wie der /streams-Filter der Web-App): POST
+     * /videos/search mit Sortierung, Zeitraum und Tag-Filter. Feldnamen
+     * exakt aus dem Web-Bundle uebernommen:
+     *  - "order"  (created_at | title | episode | season | views | meta_length)
+     *  - "dir"    (desc | asc)
+     *  - "after"/"before" nur PAARWEISE senden: alleiniges nach/before
+     *    gibt HTTP 422 (Web-Verhalten identisch - beide isValid verausg.)
+     *  - "tags"   als Liste von Tag-ID-STRINGS ("6", nicht 6)
+     *  - "exclude_partially_watched"/"exclude_fully_watched": nur bei true
+     *    senden. Der Server wertet sie aus (App-Test mit App-Cookie:
+     *    782 -> 678 Videos bei "Teilweise geschaut", 782 -> 765 bei
+     *    "Komplett geschaut"); ganz ohne Session-Cookie bleiben sie
+     *    wirkungslos, schaden aber nicht.
+     * Ein leeres query-Feld wird - wie ueberall - komplett weggelassen.
+     */
+    suspend fun videothekSearch(
+        page: Int,
+        order: String = "created_at",
+        dir: String = "desc",
+        afterIso: String? = null,
+        beforeIso: String? = null,
+        tagIds: List<Int> = emptyList(),
+        excludePartially: Boolean = false,
+        excludeFully: Boolean = false,
+    ): PagedVideos {
+        val payload = buildJsonObject {
+            put("page", page)
+            put("order", order)
+            put("dir", dir)
+            val range = !afterIso.isNullOrEmpty() && !beforeIso.isNullOrEmpty()
+            if (range) {
+                put("after", afterIso)
+                put("before", beforeIso)
+            }
+            if (excludePartially) put("exclude_partially_watched", true)
+            if (excludeFully) put("exclude_fully_watched", true)
+            if (tagIds.isNotEmpty()) {
+                put("tags", JsonArray(tagIds.map { JsonPrimitive(it.toString()) }))
+            }
         }.toString()
         val body = httpPostJson("$BASE/videos/search", payload)
         return json.decodeFromString<PagedVideos>(body)
