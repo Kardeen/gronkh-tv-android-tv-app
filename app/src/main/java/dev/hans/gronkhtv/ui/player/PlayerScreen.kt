@@ -179,6 +179,12 @@ fun PlayerScreen(
     var tapCount by remember { mutableStateOf(0) }
     var tapLastAt by remember { mutableStateOf(0L) }
     var tapFlushJob by remember { mutableStateOf<Job?>(null) }
+    // Tap-Serie, die beim letzten echten DOWN bereits offen war. Sie stammt
+    // aus einem abgeschlossenen Kurztap und darf beim Uebergang zum Halten
+    // in den Zielpunkt einfliessen. Taps, die erst waehrend der Geste
+    // dazukommen (Phantom-UP), werden verworfen.
+    var gestureStartTapCount by remember { mutableStateOf(0) }
+    var gestureStartTapDir by remember { mutableStateOf(0) }
 
     // Zeitpunkt des letzten ausgeloesten Geste-Endes (nach der 90-ms-Frist).
     // Ein Repeat-DOWN kurz danach ist ein spaeter Nachhall derselben Geste
@@ -236,6 +242,8 @@ fun PlayerScreen(
         tapDir = 0
         tapCount = 0
         tapLastAt = 0L
+        gestureStartTapCount = 0
+        gestureStartTapDir = 0
     }
 
     // Gebuendelte Tap-Serie anwenden: N Taps = EIN Seek um N * 10 s.
@@ -246,7 +254,38 @@ fun PlayerScreen(
         tapFlushJob = null
         tapDir = 0
         tapCount = 0
+        tapLastAt = 0L
+        gestureStartTapCount = 0
+        gestureStartTapDir = 0
         if (count > 0 && dir != 0) seekBy(dir * SEEK_STEP_MS * count)
+    }
+
+    // Tap-Serie aus der Zeit VOR der aktuellen Geste in die Haltegeste
+    // uebernehmen: Der Tap verschiebt Anker und Ziel, ohne einen eigenen Seek
+    // auszuloesen. Eine erst waehrend der Geste entstandene Serie ist dagegen
+    // ein Phantom-Tap und wird verworfen.
+    fun consumeGestureStartTap(): Long {
+        val count = gestureStartTapCount
+        val dir = gestureStartTapDir
+        gestureStartTapCount = 0
+        gestureStartTapDir = 0
+        if (count <= 0 || dir == 0 || tapDir != dir || tapCount <= 0) {
+            discardTapSeries()
+            return 0L
+        }
+        val applied = minOf(count, tapCount)
+        val delta = dir * SEEK_STEP_MS * applied
+        discardTapSeries()
+        return delta
+    }
+
+    // Den uebernommenen Tap-Versatz auf eine bereits laufende Haltegeste
+    // anwenden; der naechste Loop-Tick rechnet mit dem verschobenen Anker.
+    fun shiftScrubBy(deltaMs: Long) {
+        if (deltaMs == 0L) return
+        val dur = currentDurationMs().coerceAtLeast(0L)
+        scrubAnchorMs = (scrubAnchorMs + deltaMs).coerceIn(0L, dur)
+        scrubTargetMs = (scrubTargetMs + deltaMs).coerceIn(0L, dur)
     }
 
     // Kurztap einreihen: gleiche Richtung innerhalb der Serie zaehlt weiter,
@@ -372,14 +411,17 @@ fun PlayerScreen(
                     // Neustart-Zweig und loeste mitten im Halten einen
                     // echten Seek samt Reset aus (sichtbarer Haenger).
                     // Eine als Tap eingereihte Serie ist jetzt hinfaellig:
-                    // Repeat heisst gehalten, nicht getippt.
+                    // Repeat heisst gehalten, nicht getippt. Nur eine Serie,
+                    // die schon VOR dieser Geste getippt wurde, wird in den
+                    // Halte-Zielpunkt uebernommen (kein Seek mitten im Halten).
                     discardPendingRelease()
-                    discardTapSeries()
+                    val tapDelta = consumeGestureStartTap()
                     if (scrubDir == 0 && pendingDownAt > 0L) {
                         // Der DOWN kam noch bei sichtbarer Steuerleiste an
                         // (holdOrScrub), die Leiste ist inzwischen aber zu:
                         // Spulmodus ab Original-Druckzeit starten.
-                        val anchor = player.currentPosition
+                        val dur = currentDurationMs().coerceAtLeast(0L)
+                        val anchor = (player.currentPosition + tapDelta).coerceIn(0L, dur)
                         scrubOverlayLive = false
                         scrubDir = dir
                         scrubStartAt = pendingDownAt
@@ -387,9 +429,14 @@ fun PlayerScreen(
                         scrubTargetMs = anchor
                         pendingDownAt = 0L
                         lastScrubEndAt = 0L
-                    } else if (scrubDir != dir) {
-                        scrubDir = dir
-                        if (now - scrubStartAt >= 400L) scrubOverlayLive = true
+                    } else {
+                        // Laufende Geste: den uebernommenen Tap-Versatz auf
+                        // Anker und Ziel legen, ohne selbst zu seeken.
+                        shiftScrubBy(tapDelta)
+                        if (scrubDir != dir) {
+                            scrubDir = dir
+                            if (now - scrubStartAt >= 400L) scrubOverlayLive = true
+                        }
                     }
                 } else {
                     // Echter erster Druck: angehaengte Ausloesung flushen und
@@ -399,6 +446,11 @@ fun PlayerScreen(
                     // vorigen Druck wird nur gesammelt: erst das Loslassen
                     // entscheidet, ob es ein weiterer Tap oder ein Halten ist.
                     executePendingRelease(armTapFlush = false)
+                    // Eine bereits offene Tap-Serie stammt aus einem echten,
+                    // abgeschlossenen Kurztap; erst Taps NACH diesem DOWN
+                    // koennten Phantoms der laufenden Geste sein.
+                    gestureStartTapCount = tapCount
+                    gestureStartTapDir = tapDir
                     val anchor = player.currentPosition
                     scrubOverlayLive = false
                     scrubDir = dir
@@ -411,10 +463,11 @@ fun PlayerScreen(
                     pendingDownAt = 0L
                 }
             }
-            // Loslassen: die Ausloesung pendiert 90 ms; kommt innerhalb der
-            // Frist ein DOWN derselben Richtung zurueck (Bounce), gilt der
-            // UP als Phantom und die Geste laeuft weiter. Sonst loest die
-            // Frist aus: +10 s (Kurztap) bzw. Zielposition des Haltsprungs.
+            // Loslassen: die Ausloesung pendiert (Tap 90 ms, Halten das
+            // Nachhall-Fenster); kommt innerhalb der Frist ein DOWN derselben
+            // Richtung zurueck (Bounce), gilt der UP als Phantom und die
+            // Geste laeuft weiter. Sonst loest die Frist aus: +10 s (Kurztap)
+            // bzw. Zielposition des Haltsprungs.
             KeyEvent.ACTION_UP -> {
                 // Streupende UPs ohne laufende Geste ignorieren (sonst
                 // veraltete scrubTargetMs angewandt). Ein noch offener
@@ -430,8 +483,11 @@ fun PlayerScreen(
                     // Halten beendet eine Tap-Serie (Halten ist kein Tap) und
                     // das Overlay bleibt durch das kurze Fristfenster an
                     // (sonst dunkelte es bei Phantom-UPs kurz ab); nach der
-                    // Frist liegt der Zielsprung an und es blendet zu.
-                    discardTapSeries()
+                    // Frist liegt der Zielsprung an und es blendet zu. Eine
+                    // Tap-Serie von VOR der Geste wird in das Ziel einge-
+                    // rechnet, damit ein Kurztap vor dem Halten nicht verloren
+                    // geht.
+                    shiftScrubBy(consumeGestureStartTap())
                     schedulePendingRelease(dir, false, scrubTargetMs)
                 } else {
                     scrubOverlayLive = false
@@ -475,18 +531,26 @@ fun PlayerScreen(
             // Spaeter Nachhall: die Geste wurde bereits ausgeloest, die Taste
             // ist laut Repeat aber noch unten. Nur dann fortsetzen, wenn das
             // Ende frisch ist (sonst entstuende aus einem alten Anker eine
-            // riesige Haltezeit).
-            val resumable = inGrace || (scrubStartAt > 0L && lastScrubEndAt > 0L &&
-                now - lastScrubEndAt <= SCRUB_RESUME_WINDOW_MS)
+            // riesige Haltezeit). Ein noch nicht ausgeloester Halte-Release
+            // zaehlt ebenfalls: der Repeat verwirft ihn, statt ihn spaeter
+            // mitten in der neuen/fortgesetzten Geste zu auszufuehren.
+            val pendingHold = pendingReleaseDir == dir && !pendingReleaseIsTap
+            val resumable = inGrace || pendingHold ||
+                (scrubStartAt > 0L && lastScrubEndAt > 0L &&
+                    now - lastScrubEndAt <= SCRUB_RESUME_WINDOW_MS)
             if (pendingDownAt > 0L) {
                 // Wird gehalten: Spuelmodus ab Original-Druckzeit starten.
                 // pendingDownAt ist nur bei einem frischen echten DOWN gesetzt
                 // (nach dem Start einer Haltegeste wird es geloescht); ein noch
                 // pendedes Loslassen vom ersten Druck wird vorab ausgeloest.
-                // Halten beendet eine Tap-Serie.
+                // Eine echte Tap-Serie von vor diesem DOWN wird in den
+                // Halte-Zielpunkt uebernommen, ohne einen eigenen Seek.
                 executePendingRelease()
-                discardTapSeries()
-                val anchor = player.currentPosition
+                gestureStartTapCount = tapCount
+                gestureStartTapDir = tapDir
+                val tapDelta = consumeGestureStartTap()
+                val dur = currentDurationMs().coerceAtLeast(0L)
+                val anchor = (player.currentPosition + tapDelta).coerceIn(0L, dur)
                 scrubOverlayLive = false
                 scrubDir = dir
                 scrubStartAt = pendingDownAt
@@ -503,7 +567,7 @@ fun PlayerScreen(
                 // eingereihte Serie wird dabei verworfen (jetzt ist klar:
                 // gehalten, nicht getippt).
                 discardPendingRelease()
-                discardTapSeries()
+                shiftScrubBy(consumeGestureStartTap())
                 if (scrubDir != dir) {
                     scrubDir = dir
                     if (now - scrubStartAt >= 400L) scrubOverlayLive = true
@@ -511,13 +575,19 @@ fun PlayerScreen(
             } else {
                 // Kein fortfuehrbarer Zustand (z. B. Phantom-UP vor dem
                 // ersten Repeat): ab jetzt spulen, sonst entstuende aus einem
-                // alten scrubStartAt eine riesige Haltezeit.
-                discardTapSeries()
+                // alten scrubStartAt eine riesige Haltezeit. Einen noch
+                // offenen Release einer anderen Richtung verwerfen, damit er
+                // nicht spaeter mitten in dieser Geste ausloest. Eine echte
+                // Tap-Serie von vor diesem DOWN verschiebt den Startpunkt.
+                discardPendingRelease()
+                val tapDelta = consumeGestureStartTap()
+                val dur = currentDurationMs().coerceAtLeast(0L)
+                val anchor = (player.currentPosition + tapDelta).coerceIn(0L, dur)
                 scrubOverlayLive = false
                 scrubDir = dir
                 scrubStartAt = now
-                scrubAnchorMs = player.currentPosition
-                scrubTargetMs = player.currentPosition
+                scrubAnchorMs = anchor
+                scrubTargetMs = anchor
                 lastScrubEndAt = 0L
             }
             return true
@@ -525,24 +595,40 @@ fun PlayerScreen(
         if (action == KeyEvent.ACTION_DOWN) {
             val inGrace = pendingReleaseDir == dir &&
                 (now - pendingReleaseAt) <= SCRUB_RELEASE_GRACE_MS
-            if (inGrace && pendingReleaseIsTap) {
+            if (inGrace && pendingReleaseIsTap && event.nativeKeyEvent.repeatCount == 0) {
                 // Nachhall nach Kurtap: pendierte Ausloesung sofort anwenden.
                 // Kein neuer Tap-Kandidat - der Bounce-UP darf nicht noch-
                 // mal navigieren (sonst doppelte Fokus-Schritte pro Tap).
                 executePendingRelease()
+                // Der neue DOWN bestaetigt den Tap als echten Kurztap; beim
+                // spaeteren Halten darf er in den Zielpunkt einfliessen.
+                gestureStartTapCount = tapCount
+                gestureStartTapDir = tapDir
                 return true
             }
             if (inGrace) {
-                // Nachhall nach Halten: Geste ohne Overlay-Reset fortsetzen
-                // (Anker/Haltezeit bleiben an der urspruenglichen Geste).
+                // Nachhall nach Halten (oder Repeat nach Phantom-Tap):
+                // Geste ohne Overlay-Reset fortsetzen (Anker/Haltezeit
+                // bleiben an der urspruenglichen Geste). Eine echte Tap-Serie
+                // von vor der Geste verschiebt den Anker, ein Phantom-Tap
+                // wird verworfen.
                 discardPendingRelease()
+                shiftScrubBy(consumeGestureStartTap())
                 scrubDir = dir
                 if (now - scrubStartAt >= 400L) scrubOverlayLive = true
                 return true
             }
             // Tap-Kandidat: Druck konsumieren, damit der Fokus nie schon
             // beim Drucken wandert; der Schritt folgt beim Loslassen.
+            // Einen aelteren Release (z. B. den verlaengerten Halte-Sprung)
+            // vorher ausloesen, damit er nicht waehrend der Fokus-Navigation
+            // oder einer neuen Geste dazwischenfunkt.
+            executePendingRelease(armTapFlush = false)
             pendingDownAt = now
+            // Eine offene Tap-Serie stammt aus der Zeit vor diesem echten
+            // DOWN und ist damit ein echter Tap; beim Halten uebernehmen.
+            gestureStartTapCount = tapCount
+            gestureStartTapDir = tapDir
             lastScrubEndAt = 0L
             return true
         }
