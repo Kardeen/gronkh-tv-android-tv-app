@@ -1,15 +1,15 @@
 # TODO / Übergabe — Videothek
 
-Stand: 22.10.2026
+Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 
 ## Aktueller Git-Stand
 
 - Basis: `8f0510d` (Videothek-Feature)
 - `cc45e3d` — Grid: Scroll-Reset bei Filterwechsel und Fokus-Ziel
 - `efb7e33` — Videothek: Filter-Layout, Zustand und Login-Hinweis fixen
-- Dieser Commit — TODO/Übergabe
+- `b772f1f` — TODO/Übergabe
 - Arbeitsbaum sauber; Build erfolgreich.
-- **Push-Status:** Die beiden Fix-Commits und dieser TODO-Commit sind lokal; `origin/main` ist noch nicht aktualisiert. Vor dem Rechnerwechsel zuerst `git push origin main` (GitHub-/Keychain-Anmeldung ggf. bestätigen).
+- **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
 ## Erledigt (ohne Login getestet)
 
@@ -25,14 +25,22 @@ Stand: 22.10.2026
 - [x] Verifiziert: 782 Videos; Tag `Special Events` = 88; Sortierung `Titel`; Detail öffnen/zurück; Datumseditor; ungültiger Zeitraum; Tag-Auswahl.
 - [x] Keine App-Crashes im Logcat während der Tests.
 
+## Erledigt (mit Login auf dem AVD `GTV` getestet)
+
+Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmelde-Schritt entfiel.
+
+- [x] Geschaut-Filter sind nach Login fokussierbar/aktiv.
+- [x] `Teilweise` → API-Flag `exclude_partially_watched`: 782 → **678 Videos**.
+- [x] `Komplett` → API-Flag `exclude_fully_watched`: 782 → **765 Videos**.
+- [x] Filter + Sortierung bleiben beim Wechsel Videothek → Detail → Zurück erhalten (765 Videos, „● Komplett", Gepostet absteigend).
+- [x] Fokus-Bridge: RIGHT aus der Filterleiste landet auf der ersten Raster-Karte.
+- [x] BACK aus der Videothek poppt sauber zum Home.
+
 ## Offen
 
-- [ ] **Login auf dem Emulator durchführen** (Home → Anmelden) und danach die Geschaut-Filter testen:
-  - [ ] `Teilweise` → API-Flag `exclude_partially_watched`; Anzahl/Ergebnisse prüfen.
-  - [ ] `Komplett` → API-Flag `exclude_fully_watched`; Anzahl/Ergebnisse prüfen.
-  - [ ] Prüfen, dass die Buttons nach dem Login fokussierbar/aktiv sind und nach Logout wieder gesperrt werden.
-  - [ ] Prüfen, dass ein gesetzter Geschaut-Filter beim Logout auf `Nein` zurückgesetzt wird.
-- [ ] Nach Login prüfen, ob Filter + Sortierung beim Wechsel Videothek → Detail → Zurück weiterhin korrekt sind.
+- [ ] **Logout-Verhalten** (nur nach erneuter Anmeldung testbar, da der Test die Session zerstört):
+  - [ ] Geschaute-Auswahl fällt beim Logout auf `Nein` zurück.
+  - [ ] Die Buttons sind nach dem Logout wieder gesperrt.
 - [ ] Optional: Verhalten auf echter TV-Hardware / zweitem Emulator gegenprüfen.
 
 ## Nächster Schritt auf dem anderen Rechner
