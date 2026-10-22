@@ -100,6 +100,14 @@ private const val SCRUB_HOLD_RELEASE_GRACE_MS = SCRUB_RESUME_WINDOW_MS
 // laufenden HLS-Ladevorgang (Ruckeln beim schnellen Tippen).
 private const val TAP_COALESCE_MS = 180L
 
+    // Wiedergabegeschwindigkeit: ein zyklischer Button in der Steuerleiste
+    // (vorwaerts, wie der Qualitaetszyklus). Gueltig nur fuer die laufende
+    // Wiedergabe; bei einem Qualitaetswechsel (komplette Re-Preparation) wird
+    // sie in applyQuality erneut gesetzt, um dem Player keine Chance zu
+    // lassen, PlaybackParameters zwischen stop() und prepare() zu verwerfen.
+    private val SPEED_OPTIONS: List<Pair<Float, String>> =
+        listOf(1f to "1x", 1.25f to "1.25x", 1.5f to "1.5x", 2f to "2x")
+
 /**
  * Videoplayer mit komplett per Fernbedienung steuerbarem Overlay:
  *  - Links/Rechts: ±10 s je Tap (halten = beschleunigtes Spulen)
@@ -193,9 +201,10 @@ fun PlayerScreen(
 
     val player = remember { ExoPlayer.Builder(context).build() }
     val rootFocus = remember { FocusRequester() }
-    // Eigener Fokus-Anker je Button (0=−10s,1=Play,2=+10s,3=Kapitel,4=Qualität,5=Beenden),
-    // damit nach Re-Preparation der aktive Button wieder angewählt wird.
-    val buttonFocuses = remember { List(6) { FocusRequester() } }
+    // Eigener Fokus-Anker je Button (0=−10s, 1=Play, 2=+10s, 3=Kapitel,
+    // 4=Qualität, 5=Geschwindigkeit, 6=Beenden), damit nach Re-Preparation
+    // der aktive Button wieder angewählt wird.
+    val buttonFocuses = remember { List(7) { FocusRequester() } }
     var activeBtn by remember { mutableStateOf(1) }
 
     fun currentDurationMs(): Long =
@@ -661,6 +670,12 @@ fun PlayerScreen(
         )
     }
     var qualityIdx by remember { mutableStateOf(0) }
+    var speedIdx by remember { mutableStateOf(0) }
+
+    fun applySpeed(idx: Int) {
+        player.setPlaybackSpeed(SPEED_OPTIONS[idx].first)
+        controlsTick++
+    }
 
     fun applyQuality(idx: Int) {
         val opt = qualityOptions.getOrNull(idx) ?: return
@@ -682,6 +697,10 @@ fun PlayerScreen(
             player.setMediaItem(item)
             if (resume > 0) player.seekTo(resume)
             player.prepare()
+            // Nach der Re-Preparation die gewaehlte Geschwindigkeit erneut
+            // setzen; exoPlayer sollte PlaybackParameters halten, wir wollen
+            // uns aber nicht darauf verlassen.
+            player.setPlaybackSpeed(SPEED_OPTIONS[speedIdx].first)
         }
         controlsTick++
     }
@@ -1008,6 +1027,7 @@ fun PlayerScreen(
                             durationMs = currentDurationMs(),
                             chapters = v.chapters,
                             qualityLabel = "Qualität: ${qualityOptions[qualityIdx].label}",
+                            speedLabel = "Geschwindigkeit: ${SPEED_OPTIONS[speedIdx].second}",
                             buttonFocuses = buttonFocuses,
                             onRowClick = { activeBtn = it },
                             onTogglePlay = { activeBtn = 1; togglePlay() },
@@ -1017,6 +1037,10 @@ fun PlayerScreen(
                             onCycleQuality = {
                                 qualityIdx = (qualityIdx + 1) % qualityOptions.size
                                 applyQuality(qualityIdx)
+                            },
+                            onCycleSpeed = {
+                                speedIdx = (speedIdx + 1) % SPEED_OPTIONS.size
+                                applySpeed(speedIdx)
                             },
                         )
                     }
@@ -1065,6 +1089,7 @@ private fun PlayerControls(
     durationMs: Long,
     chapters: List<Chapter>,
     qualityLabel: String,
+    speedLabel: String,
     buttonFocuses: List<FocusRequester>,
     onRowClick: (Int) -> Unit,
     onTogglePlay: () -> Unit,
@@ -1072,6 +1097,7 @@ private fun PlayerControls(
     onShowChapters: () -> Unit,
     onExit: () -> Unit,
     onCycleQuality: () -> Unit,
+    onCycleSpeed: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -1140,6 +1166,10 @@ private fun PlayerControls(
                 onClick = { onRowClick(4); onCycleQuality() },
                 modifier = Modifier.focusRequester(buttonFocuses[4]),
             ) { Text(qualityLabel) }
+            OutlinedButton(
+                onClick = { onRowClick(5); onCycleSpeed() },
+                modifier = Modifier.focusRequester(buttonFocuses[5]),
+            ) { Text(speedLabel) }
             Text(
                 text = "−${formatDuration((durationMs - positionMs).coerceAtLeast(0) / 1000)}",
                 style = MaterialTheme.typography.labelMedium,
@@ -1147,7 +1177,7 @@ private fun PlayerControls(
             )
             OutlinedButton(
                 onClick = onExit,
-                modifier = Modifier.focusRequester(buttonFocuses[5]),
+                modifier = Modifier.focusRequester(buttonFocuses[6]),
             ) { Text("Beenden") }
         }
     }
