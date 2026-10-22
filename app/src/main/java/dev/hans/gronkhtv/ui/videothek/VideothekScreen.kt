@@ -558,12 +558,24 @@ private fun DateEdit(
                     .height(42.dp)
                     .focusProperties { canFocus = iso != null },
                 contentPadding = PaddingValues(0.dp),
-            ) { Text("Uebernehmen") }
+            ) {
+                Text(
+                    text = "Uebernehmen",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
             OutlinedButton(
                 onClick = onCancel,
                 modifier = Modifier.weight(1f).height(42.dp),
                 contentPadding = PaddingValues(0.dp),
-            ) { Text("Abbrechen") }
+            ) {
+                Text(
+                    text = "Abbrechen",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
             OutlinedButton(
                 onClick = { onInput("") },
                 enabled = input.isNotEmpty(),
@@ -572,7 +584,13 @@ private fun DateEdit(
                     .height(42.dp)
                     .focusProperties { canFocus = input.isNotEmpty() },
                 contentPadding = PaddingValues(0.dp),
-            ) { Text("Leeren") }
+            ) {
+                Text(
+                    text = "Leeren",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         val rows = listOf(
             listOf("7", "8", "9", "⌫"),
