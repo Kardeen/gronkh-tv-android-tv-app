@@ -11,6 +11,8 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `79cd00b` — TODO: Login-Tests der Geschaut-Filter abgehakt
 - `219ed4c` — Videothek: Schaltflaechen im Datumseditor zentrieren
 - `889ee82` — Videothek: Sortierung und Tags als Dropdown-Picker
+- `24e9465` — Verlauf-Reiter: History-Screen mit Fortsetzen-Kacheln
+- `1fd92db` — Player: Wiedergabegeschwindigkeit zyklisch in der Steuerleiste
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
@@ -44,6 +46,8 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
 - [x] Verlauf-Reiter: `GET /v3/watched/history` (nur mit Session), Dedupe pro Video-ID (neueste Session gewinnt), Kacheln im Stil der Fortsetzen-Zeile (Fortschrittsbalken, `Weiter bei …`, `Zuletzt am …`), CENTER startet den Player direkt bei `offset_end`.
 - [x] Verlauf live verifiziert: Play-Test bei 5:40:31 → nach Rückkehr „9 Videos", Karte vorn mit `Weiter bei 5:41:03` und heutigem Datum (Player meldet Fortschritt an den Server, Screen lädt beim Wiedereintritt neu).
 - [x] Thumbnail-Fallback im Verlauf: `_720`-Variante ist nicht für jedes Video vorhanden (neuere Videos 404); Error-Fallback auf das Original-Thumbnail wie in `VideoCard`.
+- [x] Wiedergabegeschwindigkeit im Player: zyklischer Button `Geschwindigkeit: 1x/1.25x/1.5x/2x` in der Steuerleiste (Index 5, `Beenden` rückt auf Index 6), gilt für die laufende Wiedergabe; in `applyQuality` wird die Geschwindigkeit nach der Re-Preparation erneut gesetzt.
+- [x] Geschwindigkeit verifiziert: Tempo ~1,5× am Zeit-Label gemessen (25 s Videoposition in ~16 s real); nach Qualitätswechsel 360p→720p blieb `Geschwindigkeit: 1.5x` aktiv und die Position lief weiter.
 
 ## Offen
 
@@ -52,8 +56,8 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
   - [ ] Die Buttons sind nach dem Logout wieder gesperrt.
   - [ ] Verlauf-Reiter zeigt nach dem Logout den Anmelde-Hinweis statt der Liste.
 - [ ] Fokus-Restauration nach Rückkehr aus dem Player: im Verlauf landet der Fokus auf der ersten Karte statt auf der geöffneten (Videothek gleiches Verhalten prüfen — evtl. generell lösen).
-- [ ] Wiedergabegeschwindigkeit im Player (1x / 1.25x / 1.5x / 2x via `PlaybackParameters`).
 - [ ] Kategorie-Badge auf VideoCards (`chapters[0].category.title`).
+- [ ] Optional: Wiedergabegeschwindigkeit als Einstellung persistieren (aktuell pro Player-Start zurück auf 1x).
 - [ ] Optional: Verhalten auf echter TV-Hardware / zweitem Emulator gegenprüfen.
 
 ## Nächster Schritt auf dem anderen Rechner
