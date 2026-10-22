@@ -63,6 +63,7 @@ fun HomeScreen(
     onOpenVideothek: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenCategories: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLogin: () -> Unit,
     onOpenVideo: (Video) -> Unit,
@@ -111,6 +112,7 @@ fun HomeScreen(
                 Button(onClick = onOpenVideothek) { Text("Videothek") }
                 Button(onClick = onOpenSearch) { Text("Suche") }
                 Button(onClick = onOpenCategories) { Text("Kategorien") }
+                Button(onClick = onOpenHistory) { Text("Verlauf") }
                 Button(onClick = onOpenSettings) { Text("Einstellungen") }
                 // Konto-Einstieg in der Leiste: ausgeloggt zum Anmelde-Screen,
                 // eingeloggt zur Konto-Verwaltung (Abmelden liegt dort).

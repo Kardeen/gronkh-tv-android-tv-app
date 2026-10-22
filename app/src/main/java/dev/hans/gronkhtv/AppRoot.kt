@@ -18,6 +18,7 @@ import dev.hans.gronkhtv.nav.CategoryVideosRoute
 import dev.hans.gronkhtv.nav.CategoriesRoute
 import dev.hans.gronkhtv.nav.DetailRoute
 import dev.hans.gronkhtv.nav.HomeRoute
+import dev.hans.gronkhtv.nav.HistoryRoute
 import dev.hans.gronkhtv.nav.LoginRoute
 import dev.hans.gronkhtv.nav.PlayerRoute
 import dev.hans.gronkhtv.nav.Route
@@ -30,6 +31,7 @@ import dev.hans.gronkhtv.ui.categories.CategoriesScreen
 import dev.hans.gronkhtv.ui.categories.CategoryVideosScreen
 import dev.hans.gronkhtv.ui.detail.DetailScreen
 import dev.hans.gronkhtv.ui.home.HomeScreen
+import dev.hans.gronkhtv.ui.history.HistoryScreen
 import dev.hans.gronkhtv.ui.login.LoginScreen
 import dev.hans.gronkhtv.ui.player.PlayerScreen
 import dev.hans.gronkhtv.ui.search.SearchScreen
@@ -111,6 +113,7 @@ fun AppRoot() {
                 onOpenVideothek = { nav.push(VideothekRoute) },
                 onOpenSearch = { nav.push(SearchRoute) },
                 onOpenCategories = { nav.push(CategoriesRoute) },
+                onOpenHistory = { nav.push(HistoryRoute) },
                 onOpenSettings = { nav.push(SettingsRoute) },
                 onOpenLogin = { nav.push(LoginRoute) },
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
@@ -129,6 +132,12 @@ fun AppRoot() {
                     onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
                 )
             }
+
+            is HistoryRoute -> HistoryScreen(
+                loggedIn = authStore.account != null,
+                onOpenLogin = { nav.push(LoginRoute) },
+                onPlay = { uuid, episode, startMs -> nav.push(PlayerRoute(uuid, episode, startMs)) },
+            )
 
             is SearchRoute -> SearchScreen(
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },

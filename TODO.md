@@ -8,6 +8,9 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `cc45e3d` — Grid: Scroll-Reset bei Filterwechsel und Fokus-Ziel
 - `efb7e33` — Videothek: Filter-Layout, Zustand und Login-Hinweis fixen
 - `b772f1f` — TODO/Übergabe
+- `79cd00b` — TODO: Login-Tests der Geschaut-Filter abgehakt
+- `219ed4c` — Videothek: Schaltflaechen im Datumseditor zentrieren
+- `889ee82` — Videothek: Sortierung und Tags als Dropdown-Picker
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
@@ -35,12 +38,22 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
 - [x] Filter + Sortierung bleiben beim Wechsel Videothek → Detail → Zurück erhalten (765 Videos, „● Komplett", Gepostet absteigend).
 - [x] Fokus-Bridge: RIGHT aus der Filterleiste landet auf der ersten Raster-Karte.
 - [x] BACK aus der Videothek poppt sauber zum Home.
+- [x] Sortierung als Dropdown-Picker (12 Kombinationen aus Spalte + Richtung); Tags als Dropdown mit Mehrfachauswahl — Toggling bleibt offen, `Fertig`/BACK schließt.
+- [x] BACK aus den Dropdowns schließt den Picker statt die Videothek zu verlassen; Fokus kehrt auf den Auslöser zurück.
+  - Grundursache war, dass `orderBtnReq`/`tagsBtnReq` deklariert und angefragt, aber nie per `focusRequester(...)` an die Buttons angehängt waren; `requestFocus()` ging still ins Leere und der Rescue-Fokus landete zufällig (Raster-Karte bzw. `Von …`).
+- [x] Verlauf-Reiter: `GET /v3/watched/history` (nur mit Session), Dedupe pro Video-ID (neueste Session gewinnt), Kacheln im Stil der Fortsetzen-Zeile (Fortschrittsbalken, `Weiter bei …`, `Zuletzt am …`), CENTER startet den Player direkt bei `offset_end`.
+- [x] Verlauf live verifiziert: Play-Test bei 5:40:31 → nach Rückkehr „9 Videos", Karte vorn mit `Weiter bei 5:41:03` und heutigem Datum (Player meldet Fortschritt an den Server, Screen lädt beim Wiedereintritt neu).
+- [x] Thumbnail-Fallback im Verlauf: `_720`-Variante ist nicht für jedes Video vorhanden (neuere Videos 404); Error-Fallback auf das Original-Thumbnail wie in `VideoCard`.
 
 ## Offen
 
 - [ ] **Logout-Verhalten** (nur nach erneuter Anmeldung testbar, da der Test die Session zerstört):
   - [ ] Geschaute-Auswahl fällt beim Logout auf `Nein` zurück.
   - [ ] Die Buttons sind nach dem Logout wieder gesperrt.
+  - [ ] Verlauf-Reiter zeigt nach dem Logout den Anmelde-Hinweis statt der Liste.
+- [ ] Fokus-Restauration nach Rückkehr aus dem Player: im Verlauf landet der Fokus auf der ersten Karte statt auf der geöffneten (Videothek gleiches Verhalten prüfen — evtl. generell lösen).
+- [ ] Wiedergabegeschwindigkeit im Player (1x / 1.25x / 1.5x / 2x via `PlaybackParameters`).
+- [ ] Kategorie-Badge auf VideoCards (`chapters[0].category.title`).
 - [ ] Optional: Verhalten auf echter TV-Hardware / zweitem Emulator gegenprüfen.
 
 ## Nächster Schritt auf dem anderen Rechner
@@ -94,15 +107,17 @@ Auf macOS liegt das SDK typischerweise unter `~/Library/Android/sdk`.
 ## Relevante Dateien
 
 - `app/src/main/java/dev/hans/gronkhtv/ui/videothek/VideothekScreen.kt`
-  - Filterleiste, Datumseditor, Validierung, Login-Hinweis, Fokus-Bridge.
+  - Filterleiste, Datumseditor, Validierung, Login-Hinweis, Fokus-Bridge, Dropdown-Picker.
+- `app/src/main/java/dev/hans/gronkhtv/ui/history/HistoryScreen.kt`
+  - Verlauf-Reiter: `watchedHistory`-Pagination mit Dedupe, Fortsetzen-Kacheln, Anmelde-Hinweis.
 - `app/src/main/java/dev/hans/gronkhtv/ui/components/PaginatedVideoGrid.kt`
   - Scroll-Reset, Fokus-Ziel für die Filterleiste.
 - `app/src/main/java/dev/hans/gronkhtv/AppRoot.kt`
-  - `SaveableStateHolder` für den Videothek-Zustand; `loggedIn` an den Screen.
+  - `SaveableStateHolder` für den Videothek-Zustand; `loggedIn` an die Screens; Remote-Verlauf → `ProgressStore`-Sync.
 - `app/src/main/java/dev/hans/gronkhtv/data/AuthStore.kt`
-  - Session/Cookies; Grundlage für die Geschaut-Filter.
+  - Session/Cookies; Grundlage für die Geschaut-Filter und den Verlauf.
 - `app/src/main/java/dev/hans/gronkhtv/data/api/GronkhApi.kt`
-  - `videothekSearch(...)`, `tags()`.
+  - `videothekSearch(...)`, `tags()`, `watchedHistory(...)`, `sendWatched(...)`.
 
 ## Bekannte Randbedingungen
 

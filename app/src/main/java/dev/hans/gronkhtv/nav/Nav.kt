@@ -43,6 +43,10 @@ data object LoginRoute : Route
 data object VideothekRoute : Route
 
 @Serializable
+@SerialName("history")
+data object HistoryRoute : Route
+
+@Serializable
 @SerialName("categoryVideos")
 data class CategoryVideosRoute(val slug: String, val title: String) : Route
 
