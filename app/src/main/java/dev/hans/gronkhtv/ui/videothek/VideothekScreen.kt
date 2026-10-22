@@ -1,5 +1,8 @@
 package dev.hans.gronkhtv.ui.videothek
 
+
+
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,8 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+
+
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -44,18 +50,25 @@ import dev.hans.gronkhtv.data.model.Video
 import dev.hans.gronkhtv.ui.components.PaginatedVideoGrid
 import kotlinx.coroutines.launch
 
+
 /**
- * Sortierspalten wie auf den /streams der Web-App ("order"-Feld). Titel
- * der Chips kursiv wie ueberall; "views" zeigt die Web-App als "Aufrufe",
- * "meta_length" als Videodauer.
+ * Dropdown-Optionen der Sortierung (wie auf den /streams der Web-App,
+ * deren "order"-Feld): Triple(order, dir, Anzeigetext). "views" zeigt die
+ * Web-App als "Aufrufe", "meta_length" als Videodauer.
  */
-private val ORDER_COLUMNS = listOf(
-    "created_at" to "Gepostet",
-    "title" to "Titel",
-    "episode" to "Episode",
-    "season" to "Staffel",
-    "views" to "Aufrufe",
-    "meta_length" to "Dauer",
+private val SORT_OPTIONS = listOf(
+    Triple("created_at", "desc", "Neueste zuerst"),
+    Triple("created_at", "asc", "Aelteste zuerst"),
+    Triple("title", "desc", "Titel Z-A"),
+    Triple("title", "asc", "Titel A-Z"),
+    Triple("episode", "desc", "Episode hoechste zuerst"),
+    Triple("episode", "asc", "Episode niedrigste zuerst"),
+    Triple("season", "desc", "Staffel hoechste zuerst"),
+    Triple("season", "asc", "Staffel niedrigste zuerst"),
+    Triple("views", "desc", "Meiste Aufrufe zuerst"),
+    Triple("views", "asc", "Wenigste Aufrufe zuerst"),
+    Triple("meta_length", "desc", "Laengste zuerst"),
+    Triple("meta_length", "asc", "Kuerzeste zuerst"),
 )
 
 /**
@@ -83,6 +96,13 @@ fun VideothekScreen(loggedIn: Boolean, onOpenVideo: (Video) -> Unit) {
     var returnToChip by rememberSaveable { mutableStateOf(0) }
     val vonChipReq = remember { FocusRequester() }
     val bisChipReq = remember { FocusRequester() }
+    // Dropdown-Modus fuer Sortierung/Tags: 0=zu, 1=Sortierung, 2=Tags.
+    // Wie der Zeitraum-Editor ersetzt die Auswahl die ganze linke Spalte;
+    // pickerReturn merkt sich den Ausloeser fuer den Fokus zurueck.
+    var picker by rememberSaveable { mutableStateOf(0) }
+    var pickerReturn by rememberSaveable { mutableStateOf(0) }
+    val orderBtnReq = remember { FocusRequester() }
+    val tagsBtnReq = remember { FocusRequester() }
     var tags by remember { mutableStateOf<List<Tag>?>(null) }
     // RIGHT aus der Filterleiste springt in die aktuell sichtbare
     // Rasterzeile; der Requester wird vom Grid an die erste sichtbare
@@ -108,12 +128,36 @@ fun VideothekScreen(loggedIn: Boolean, onOpenVideo: (Video) -> Unit) {
         }
     }
 
+    // Fokus-Rueckkehr nach Dropdown-Ende: Muster wie der Zeitraum-Editor
+    // oben. Der Effekt-Koerper laeuft erst nach dem Composition-Apply, das
+    // heisst die Ausloeser-Buttons (inkl. angehaengter FocusRequester) sind
+    // zu dem Zeitpunkt bereits komponiert und requestFocus greift direkt.
+    LaunchedEffect(picker) {
+        when {
+            picker == 0 && pickerReturn == 1 -> orderBtnReq.requestFocus()
+            picker == 0 && pickerReturn == 2 -> tagsBtnReq.requestFocus()
+        }
+    }
+
+    // BACK schliesst Dropdown/Zeitraum-Editor, statt die Videothek zu
+    // verlassen (innere BackHandler schlagen den von AppRoot aus).
+    BackHandler(enabled = picker != 0 || dateEdit != 0) {
+        when {
+            picker != 0 -> {
+                pickerReturn = picker
+                picker = 0
+            }
+            else -> {
+                returnToChip = dateEdit
+                dateEdit = 0
+            }
+        }
+    }
+
     // Zeitraum-Grenzen als ISO-Zeitstempel am Tag-Rand (Format wie die
     // Web-App:after am Tagesstart, before zum Tagesende, UTC).
     val afterIso = if (after.length == 10) "$after" + "T00:00:00.000Z" else ""
     val beforeIso = if (before.length == 10) "$before" + "T23:59:59.999Z" else ""
-
-    val sortLabel = ORDER_COLUMNS.firstOrNull { it.first == order }?.second ?: order
 
     val rangeActive = afterIso.isNotBlank() && beforeIso.isNotBlank()
     // yyyy-mm-dd laesst sich lexikografisch vergleichen. Ein Von nach Bis
@@ -135,60 +179,97 @@ fun VideothekScreen(loggedIn: Boolean, onOpenVideo: (Video) -> Unit) {
                     .fillMaxHeight()
                     .padding(start = 24.dp, end = 12.dp),
             ) {
-                if (dateEdit == 0) {
-                    Filterslane(
-                        order = order,
-                        dir = dir,
-                        after = after,
-                        before = before,
-                        rangeActive = rangeActive,
-                        rangeInvalid = rangeInvalid,
-                        loggedIn = loggedIn,
-                        gridReady = gridReady && !rangeInvalid,
-                        gridFocusReq = gridFocusReq,
-                        excludeWatched = excludeWatched,
-                        tagIds = tagIds,
-                        tags = tags,
-                        sortLabel = sortLabel,
-                        vonChipReq = vonChipReq,
-                        bisChipReq = bisChipReq,
-                        onOrder = { order = it },
-                        onDir = { dir = it },
-                        onExclude = { excludeWatched = it },
-                        onToggleTag = { id ->
-                            tagIds = if (id in tagIds) tagIds - id else tagIds + id
-                        },
-                        onEditDate = { which ->
-                            dateEdit = which
-                            // ISO "yyyy-mm-dd" zurueck in den ddmmyyyy-
-                            // Editier-Stream drehen (leer = neuer Start).
-                            val stored = if (which == 1) after else before
-                            dateInput = if (stored.length == 10)
-                                stored.substring(8) + stored.substring(5, 7) + stored.substring(0, 4)
-                            else ""
-                        },
-                        onClearRange = {
-                            after = ""
-                            before = ""
-                        },
-                    )
-                } else {
-                    DateEdit(
-                        mode = dateEdit,
-                        input = dateInput,
-                        onInput = { dateInput = it },
-                        onDone = { iso ->
-                            if (iso.isNotBlank()) {
-                                if (dateEdit == 1) after = iso else before = iso
-                            }
-                            returnToChip = dateEdit
-                            dateEdit = 0
-                        },
-                        onCancel = {
-                            returnToChip = dateEdit
-                            dateEdit = 0
-                        },
-                    )
+                when {
+                    dateEdit != 0 -> {
+                        DateEdit(
+                            mode = dateEdit,
+                            input = dateInput,
+                            onInput = { dateInput = it },
+                            onDone = { iso ->
+                                if (iso.isNotBlank()) {
+                                    if (dateEdit == 1) after = iso else before = iso
+                                }
+                                returnToChip = dateEdit
+                                dateEdit = 0
+                            },
+                            onCancel = {
+                                returnToChip = dateEdit
+                                dateEdit = 0
+                            },
+                        )
+                    }
+                    picker == 1 -> {
+                        SortierungPicker(
+                            order = order,
+                            dir = dir,
+                            onSelect = { col, d ->
+                                order = col
+                                dir = d
+                                pickerReturn = 1
+                                picker = 0
+                            },
+                            onClose = {
+                                pickerReturn = 1
+                                picker = 0
+                            },
+                        )
+                    }
+                    picker == 2 && tags != null -> {
+                        val tagList = tags ?: emptyList()
+                        TagsPicker(
+                            tags = tagList,
+                            selectedIds = tagIds,
+                            onToggle = { id ->
+                                tagIds = if (id in tagIds) tagIds - id else tagIds + id
+                            },
+                            onDone = {
+                                pickerReturn = 2
+                                picker = 0
+                            },
+                        )
+                    }
+                    else -> {
+                        Filterslane(
+                            order = order,
+                            dir = dir,
+                            after = after,
+                            before = before,
+                            rangeActive = rangeActive,
+                            rangeInvalid = rangeInvalid,
+                            loggedIn = loggedIn,
+                            gridReady = gridReady && !rangeInvalid,
+                            gridFocusReq = gridFocusReq,
+                            excludeWatched = excludeWatched,
+                            tagIds = tagIds,
+                            tags = tags,
+                            vonChipReq = vonChipReq,
+                            bisChipReq = bisChipReq,
+                            orderBtnReq = orderBtnReq,
+                            tagsBtnReq = tagsBtnReq,
+                            onOpenSort = {
+                                pickerReturn = 1
+                                picker = 1
+                            },
+                            onOpenTags = {
+                                pickerReturn = 2
+                                picker = 2
+                            },
+                            onExclude = { excludeWatched = it },
+                            onEditDate = { which ->
+                                dateEdit = which
+                                // ISO "yyyy-mm-dd" zurueck in den ddmmyyyy-
+                                // Editier-Stream drehen (leer = neuer Start).
+                                val stored = if (which == 1) after else before
+                                dateInput = if (stored.length == 10)
+                                    stored.substring(8) + stored.substring(5, 7) + stored.substring(0, 4)
+                                else ""
+                            },
+                            onClearRange = {
+                                after = ""
+                                before = ""
+                            },
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,7 +311,7 @@ fun VideothekScreen(loggedIn: Boolean, onOpenVideo: (Video) -> Unit) {
     }
 }
 
-/** Linke Filter-Spalte: Zeitraum, Sortierung, geschaut, Tags. */
+/** Linke Filter-Spalte: Zeitraum, Sort-Dropdown, geschaut, Tags-Dropdown. */
 @Composable
 private fun Filterslane(
     order: String,
@@ -245,13 +326,13 @@ private fun Filterslane(
     excludeWatched: Int,
     tagIds: Set<Int>,
     tags: List<Tag>?,
-    sortLabel: String,
     vonChipReq: FocusRequester,
     bisChipReq: FocusRequester,
-    onOrder: (String) -> Unit,
-    onDir: (String) -> Unit,
+    orderBtnReq: FocusRequester,
+    tagsBtnReq: FocusRequester,
+    onOpenSort: () -> Unit,
+    onOpenTags: () -> Unit,
     onExclude: (Int) -> Unit,
-    onToggleTag: (Int) -> Unit,
     onEditDate: (Int) -> Unit,
     onClearRange: () -> Unit,
 ) {
@@ -331,26 +412,22 @@ private fun Filterslane(
         BringIntoViewOnFocus {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Sortierung ($sortLabel)",
+                    text = "Sortierung",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                ChipFlow(
-                    pairs = ORDER_COLUMNS,
-                    selected = order,
-                    onSelect = onOrder,
-                    rightmostModifier = Modifier.rightToGrid(gridReady, gridFocusReq),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = { onDir("desc") }) {
-                        Text(if (dir == "desc") "● Absteigend" else "Absteigend")
-                    }
-                    OutlinedButton(
-                        onClick = { onDir("asc") },
-                        modifier = Modifier.rightToGrid(gridReady, gridFocusReq),
-                    ) {
-                        Text(if (dir == "asc") "● Aufsteigend" else "Aufsteigend")
-                    }
+                OutlinedButton(
+                    onClick = onOpenSort,
+                    modifier = Modifier
+                        .focusRequester(orderBtnReq)
+                        .rightToGrid(gridReady, gridFocusReq),
+                ) {
+                    // Dropdown-Ausloeser mit der gewahlten Option (oder dem
+                    // Rohwert, falls der Server einmal um die Liste kommt).
+                    Text(
+                        SORT_OPTIONS.firstOrNull { it.first == order && it.second == dir }
+                            ?.third ?: "$order / $dir",
+                    )
                 }
             }
         }
@@ -414,25 +491,14 @@ private fun Filterslane(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    OutlinedButton(
+                        onClick = onOpenTags,
+                        modifier = Modifier
+                            .focusRequester(tagsBtnReq)
+                            .rightToGrid(gridReady, gridFocusReq),
                     ) {
-                        items(tags, key = { it.tagId }) { tag ->
-                            val selected = tag.tagId in tagIds
-                            val isLastTag = tag.tagId == tags.lastOrNull()?.tagId
-                            OutlinedButton(
-                                onClick = { onToggleTag(tag.tagId) },
-                                modifier = if (isLastTag) {
-                                    Modifier.rightToGrid(gridReady, gridFocusReq)
-                                } else {
-                                    Modifier
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                            ) {
-                                Text(if (selected) "● ${tag.title}" else tag.title)
-                            }
-                        }
+                        val count = tagIds.size
+                        Text(if (count == 0) "Alle" else "● $count gewaehlt")
                     }
                 }
             }
@@ -471,24 +537,106 @@ private fun BringIntoViewOnFocus(content: @Composable () -> Unit) {
     }
 }
 
-/** Sortier-Chips als Zeilenverlauf (6 Spalten, 3 pro Zeile). */
+/**
+ * Dropdown-Tausch fuer die linke Spalte (Muster wie der Zeitraum-Editor):
+ * Eintraege einer Auswahl vertikal, Fokus startet auf der gewaehlten
+ * Option, Auswahl (eine Taste) uebernimmt sofort und schliesst.
+ */
 @Composable
-private fun ChipFlow(
-    pairs: List<Pair<String, String>>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    rightmostModifier: Modifier = Modifier,
+private fun SortierungPicker(
+    order: String,
+    dir: String,
+    onSelect: (String, String) -> Unit,
+    onClose: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        pairs.chunked(3).forEach { rowPairs ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rowPairs.forEachIndexed { index, (value, label) ->
-                    OutlinedButton(
-                        onClick = { onSelect(value) },
-                        modifier = if (index == rowPairs.lastIndex) rightmostModifier else Modifier,
-                    ) {
-                        Text(if (selected == value) "● $label" else label)
-                    }
+    val start = SORT_OPTIONS.indexOfFirst { it.first == order && it.second == dir }
+    val focusIndex = if (start >= 0) start else 0
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex)
+    // Deterministischer Fokus beim Oeffnen: aktueller Eintrag statt
+    // Faallback ins Video-Raster.
+    val req = remember { FocusRequester() }
+    LaunchedEffect(Unit) { req.requestFocus() }
+
+    Column(modifier = Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Sortierung",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
+        ) {
+            items(SORT_OPTIONS.size) { index ->
+                val (col, d, label) = SORT_OPTIONS[index]
+                val selected = col == order && d == dir
+                OutlinedButton(
+                    onClick = { onSelect(col, d) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (index == focusIndex) {
+                                Modifier.focusRequester(req)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                ) {
+                    Text(if (selected) "● $label" else label)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tag-Auswahl als vertikale Liste: CENTER toggelt den Tag (Mehrfachwahl
+ * bleibt offen, damit man mehrere setzen kann), Fertig/BACK schliesst.
+ */
+@Composable
+private fun TagsPicker(
+    tags: List<Tag>,
+    selectedIds: Set<Int>,
+    onToggle: (Int) -> Unit,
+    onDone: () -> Unit,
+) {
+    val req = remember { FocusRequester() }
+    LaunchedEffect(Unit) { req.requestFocus() }
+
+    Column(modifier = Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Tags",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
+        ) {
+            item(key = "fertig") {
+                OutlinedButton(
+                    onClick = onDone,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(req),
+                ) {
+                    val count = selectedIds.size
+                    Text(if (count == 0) "Fertig" else "Fertig (● $count gewaehlt)")
+                }
+            }
+            itemsIndexed(
+                items = tags,
+                key = { _, tag -> tag.tagId },
+            ) { _, tag ->
+                val selected = tag.tagId in selectedIds
+                OutlinedButton(
+                    onClick = { onToggle(tag.tagId) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (selected) "● ${tag.title}" else tag.title)
                 }
             }
         }
