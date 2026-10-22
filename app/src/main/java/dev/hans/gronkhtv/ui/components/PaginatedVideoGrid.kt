@@ -21,6 +21,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
@@ -41,6 +43,13 @@ fun PaginatedVideoGrid(
     modifier: Modifier = Modifier,
     columns: Int = 4,
     header: (@Composable () -> Unit)? = null,
+    // Fokus-Ziel fuer eine Filterleiste links: wird an die aktuell erste
+    // sichtbare Karte gehaengt, damit RIGHT aus den Filtern immer in der
+    // Liste landet (auch wenn schon nach unten gescrollt wurde).
+    focusRequester: FocusRequester? = null,
+    // Meldet, sobald die erste Seite im Raster liegt; die Filterleiste
+    // aktiviert ihren RIGHT-Fokus erst dann.
+    onReady: (Boolean) -> Unit = {},
 ) {
     var videos by remember(loaderKey) { mutableStateOf<List<Video>>(emptyList()) }
     var page by remember(loaderKey) { mutableStateOf(0) }
@@ -73,12 +82,20 @@ fun PaginatedVideoGrid(
         scope.launch { loadNext() }
     }
 
+    val gridState = rememberLazyGridState()
+    val firstVisibleIndex = gridState.firstVisibleItemIndex
+    LaunchedEffect(videos.isNotEmpty()) {
+        onReady(videos.isNotEmpty())
+    }
     LaunchedEffect(loaderKey) {
+        // Bei Filter-/Sortierwechsel und beim Wiedereintritt in den Screen
+        // oben beginnen; sonst haelt LazyGrid den alten ersten Treffer fest
+        // und springt mitten in die neue Liste.
+        gridState.scrollToItem(0)
         kotlinx.coroutines.delay(250) // Debounce, v. a. fuer die Suche
         loadNext()
     }
 
-    val gridState = rememberLazyGridState()
     val shouldLoadMore by derivedStateOf {
         val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         lastVisible >= videos.size - 6
@@ -120,7 +137,15 @@ fun PaginatedVideoGrid(
                     key = { index -> videos[index].id.ifEmpty { "idx-$index" } },
                 ) { index ->
                     val video = videos[index]
-                    VideoCard(video = video, onClick = { onVideoClick(video) })
+                    VideoCard(
+                        video = video,
+                        onClick = { onVideoClick(video) },
+                        modifier = if (index == firstVisibleIndex && focusRequester != null) {
+                            Modifier.focusRequester(focusRequester)
+                        } else {
+                            Modifier
+                        },
+                    )
                 }
                 item(span = { GridItemSpan(columns) }) {
                     Box(
