@@ -14,16 +14,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -34,6 +42,7 @@ import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.Tag
 import dev.hans.gronkhtv.data.model.Video
 import dev.hans.gronkhtv.ui.components.PaginatedVideoGrid
+import kotlinx.coroutines.launch
 
 /**
  * Sortierspalten wie auf den /streams der Web-App ("order"-Feld). Titel
@@ -56,7 +65,7 @@ private val ORDER_COLUMNS = listOf(
  * Paare an grill API-Seite (siehe GronkhApi.videothekSearch).
  */
 @Composable
-fun VideothekScreen(onOpenVideo: (Video) -> Unit) {
+fun VideothekScreen(loggedIn: Boolean, onOpenVideo: (Video) -> Unit) {
     var order by rememberSaveable { mutableStateOf("created_at") }
     var dir by rememberSaveable { mutableStateOf("desc") }
     // "2026-06-14"-Teilstrings; leer = kein Filter. Zeitraum wirkt nur,
@@ -75,9 +84,21 @@ fun VideothekScreen(onOpenVideo: (Video) -> Unit) {
     val vonChipReq = remember { FocusRequester() }
     val bisChipReq = remember { FocusRequester() }
     var tags by remember { mutableStateOf<List<Tag>?>(null) }
+    // RIGHT aus der Filterleiste springt in die aktuell sichtbare
+    // Rasterzeile; der Requester wird vom Grid an die erste sichtbare
+    // Karte gehaengt.
+    val gridFocusReq = remember { FocusRequester() }
+    var gridReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         runCatching { GronkhApi.tags() }.onSuccess { tags = it }
+    }
+
+    // Die Geschaut-Filter brauchen eine Session. Nach einem Logout nicht
+    // mit einem alten Filter weiterarbeiten (der Server ignoriert ihn dann
+    // ohnehin).
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) excludeWatched = 0
     }
 
     LaunchedEffect(dateEdit) {
@@ -95,21 +116,24 @@ fun VideothekScreen(onOpenVideo: (Video) -> Unit) {
     val sortLabel = ORDER_COLUMNS.firstOrNull { it.first == order }?.second ?: order
 
     val rangeActive = afterIso.isNotBlank() && beforeIso.isNotBlank()
+    // yyyy-mm-dd laesst sich lexikografisch vergleichen. Ein Von nach Bis
+    // wuerde sonst als HTTP 422 beim Server landen.
+    val rangeInvalid = rangeActive && after > before
+    val rangeEffective = rangeActive && !rangeInvalid
 
     val loaderKey = listOf(
         order, dir,
-        if (rangeActive) afterIso else "", if (rangeActive) beforeIso else "",
+        if (rangeEffective) afterIso else "", if (rangeEffective) beforeIso else "",
         excludeWatched.toString(), tagIds.sorted().joinToString(","),
     ).joinToString("|")
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(modifier = Modifier.fillMaxSize().padding(top = 24.dp)) {
-            Column(
+            Box(
                 modifier = Modifier
                     .width(430.dp)
                     .fillMaxHeight()
                     .padding(start = 24.dp, end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (dateEdit == 0) {
                     Filterslane(
@@ -118,6 +142,10 @@ fun VideothekScreen(onOpenVideo: (Video) -> Unit) {
                         after = after,
                         before = before,
                         rangeActive = rangeActive,
+                        rangeInvalid = rangeInvalid,
+                        loggedIn = loggedIn,
+                        gridReady = gridReady && !rangeInvalid,
+                        gridFocusReq = gridFocusReq,
                         excludeWatched = excludeWatched,
                         tagIds = tagIds,
                         tags = tags,
@@ -164,23 +192,39 @@ fun VideothekScreen(onOpenVideo: (Video) -> Unit) {
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PaginatedVideoGrid(
-                    loaderKey = loaderKey,
-                    loader = { page ->
-                        GronkhApi.videothekSearch(
-                            page = page,
-                            order = order,
-                            dir = dir,
-                            afterIso = if (rangeActive) afterIso else null,
-                            beforeIso = if (rangeActive) beforeIso else null,
-                            tagIds = tagIds.sorted(),
-                            excludePartially = excludeWatched == 1,
-                            excludeFully = excludeWatched == 2,
+                if (rangeInvalid) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                        Text(
+                            text = "Der Zeitraum ist ungueltig: Von muss vor Bis liegen. " +
+                                "Bitte die Datumsfilter korrigieren oder zuruecksetzen.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.error,
                         )
-                    },
-                    onVideoClick = onOpenVideo,
-                    columns = 2,
-                )
+                    }
+                } else {
+                    PaginatedVideoGrid(
+                        loaderKey = loaderKey,
+                        loader = { page ->
+                            GronkhApi.videothekSearch(
+                                page = page,
+                                order = order,
+                                dir = dir,
+                                afterIso = if (rangeEffective) afterIso else null,
+                                beforeIso = if (rangeEffective) beforeIso else null,
+                                tagIds = tagIds.sorted(),
+                                excludePartially = excludeWatched == 1,
+                                excludeFully = excludeWatched == 2,
+                            )
+                        },
+                        onVideoClick = onOpenVideo,
+                        columns = 2,
+                        focusRequester = gridFocusReq,
+                        onReady = { gridReady = it },
+                    )
+                }
             }
         }
     }
@@ -194,6 +238,10 @@ private fun Filterslane(
     after: String,
     before: String,
     rangeActive: Boolean,
+    rangeInvalid: Boolean,
+    loggedIn: Boolean,
+    gridReady: Boolean,
+    gridFocusReq: FocusRequester,
     excludeWatched: Int,
     tagIds: Set<Int>,
     tags: List<Tag>?,
@@ -207,96 +255,219 @@ private fun Filterslane(
     onEditDate: (Int) -> Unit,
     onClearRange: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Column + verticalScroll statt LazyColumn: eine LazyColumn kapselt die
+    // Fokus-Suche in sich, sodass RIGHT nicht mehr ins Video-Raster fuehrt.
+    // BringIntoViewOnFocus scrollt die Filter trotzdem ins Bild, wenn sie
+    // per D-Pad fokussiert werden.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Text(
             text = "Videothek",
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
 
-        Text(
-            text = "Zeitraum",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(
-                onClick = { onEditDate(1) },
-                modifier = Modifier.focusRequester(vonChipReq),
-            ) {
-                Text(if (after.isNotBlank()) "Von: $after" else "Von …")
-            }
-            OutlinedButton(
-                onClick = { onEditDate(2) },
-                modifier = Modifier.focusRequester(bisChipReq),
-            ) {
-                Text(if (before.isNotBlank()) "Bis: $before" else "Bis …")
-            }
-        }
-        if (after.isNotBlank() && !rangeActive) {
-            Text(
-                text = "Zeitraum erst wirksam, wenn Von und Bis gesetzt sind.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (after.isNotBlank() || before.isNotBlank()) {
-            OutlinedButton(onClick = onClearRange) { Text("Zeitraum zuruecksetzen") }
-        }
-
-        Text(
-            text = "Sortierung ($sortLabel)",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ChipFlow(pairs = ORDER_COLUMNS, selected = order, onSelect = onOrder)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { onDir("desc") }) {
-                Text(if (dir == "desc") "● Absteigend" else "Absteigend")
-            }
-            OutlinedButton(onClick = { onDir("asc") }) {
-                Text(if (dir == "asc") "● Aufsteigend" else "Aufsteigend")
-            }
-        }
-
-        Text(
-            text = "Geschaute ausschliessen",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { onExclude(0) }) {
-                Text(if (excludeWatched == 0) "● Nein" else "Nein")
-            }
-            OutlinedButton(onClick = { onExclude(1) }) {
-                Text(if (excludeWatched == 1) "● Teilweise Geschaut" else "Teilweise Geschaut")
-            }
-            OutlinedButton(onClick = { onExclude(2) }) {
-                Text(if (excludeWatched == 2) "● Komplett Geschaut" else "Komplett Geschaut")
+        BringIntoViewOnFocus {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Zeitraum",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (after.isNotBlank() || before.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = onClearRange,
+                            modifier = Modifier
+                                .height(38.dp)
+                                .rightToGrid(gridReady, gridFocusReq),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        ) {
+                            Text("Zuruecksetzen")
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
+                        onClick = { onEditDate(1) },
+                        modifier = Modifier.focusRequester(vonChipReq),
+                    ) {
+                        Text(if (after.isNotBlank()) "Von: $after" else "Von …")
+                    }
+                    OutlinedButton(
+                        onClick = { onEditDate(2) },
+                        modifier = Modifier
+                            .focusRequester(bisChipReq)
+                            .rightToGrid(gridReady, gridFocusReq),
+                    ) {
+                        Text(if (before.isNotBlank()) "Bis: $before" else "Bis …")
+                    }
+                }
+                if (after.isNotBlank() && !rangeActive) {
+                    Text(
+                        text = "Zeitraum erst wirksam, wenn Von und Bis gesetzt sind.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (rangeInvalid) {
+                    Text(
+                        text = "Von muss vor Bis liegen.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
 
-        Text(
-            text = "Tags",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (tags == null) {
-            Text(
-                text = "Lade Tags …",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(tags) { tag ->
-                    val selected = tag.tagId in tagIds
-                    OutlinedButton(onClick = { onToggleTag(tag.tagId) }) {
-                        Text(if (selected) "● ${tag.title}" else tag.title)
+        BringIntoViewOnFocus {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Sortierung ($sortLabel)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ChipFlow(
+                    pairs = ORDER_COLUMNS,
+                    selected = order,
+                    onSelect = onOrder,
+                    rightmostModifier = Modifier.rightToGrid(gridReady, gridFocusReq),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { onDir("desc") }) {
+                        Text(if (dir == "desc") "● Absteigend" else "Absteigend")
+                    }
+                    OutlinedButton(
+                        onClick = { onDir("asc") },
+                        modifier = Modifier.rightToGrid(gridReady, gridFocusReq),
+                    ) {
+                        Text(if (dir == "asc") "● Aufsteigend" else "Aufsteigend")
                     }
                 }
             }
         }
+
+        BringIntoViewOnFocus {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Geschaute ausschliessen",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!loggedIn) {
+                    Text(
+                        text = "Nur mit Anmeldung wirksam.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // enabled=false allein laesst TV-Buttons oft noch
+                    // fokussierbar; ohne canFocus bleibt der Fokus nicht
+                    // auf wirkungslosen, ausgegrauten Filtern haengen.
+                    OutlinedButton(
+                        onClick = { onExclude(0) },
+                        enabled = loggedIn,
+                        modifier = Modifier.focusProperties { canFocus = loggedIn },
+                    ) {
+                        Text(if (excludeWatched == 0) "● Nein" else "Nein")
+                    }
+                    OutlinedButton(
+                        onClick = { onExclude(1) },
+                        enabled = loggedIn,
+                        modifier = Modifier.focusProperties { canFocus = loggedIn },
+                    ) {
+                        Text(if (excludeWatched == 1) "● Teilweise" else "Teilweise")
+                    }
+                    OutlinedButton(
+                        onClick = { onExclude(2) },
+                        enabled = loggedIn,
+                        modifier = Modifier
+                            .focusProperties { canFocus = loggedIn }
+                            .rightToGrid(gridReady, gridFocusReq),
+                    ) {
+                        Text(if (excludeWatched == 2) "● Komplett" else "Komplett")
+                    }
+                }
+            }
+        }
+
+        BringIntoViewOnFocus {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Tags",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (tags == null) {
+                    Text(
+                        text = "Lade Tags …",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(tags, key = { it.tagId }) { tag ->
+                            val selected = tag.tagId in tagIds
+                            val isLastTag = tag.tagId == tags.lastOrNull()?.tagId
+                            OutlinedButton(
+                                onClick = { onToggleTag(tag.tagId) },
+                                modifier = if (isLastTag) {
+                                    Modifier.rightToGrid(gridReady, gridFocusReq)
+                                } else {
+                                    Modifier
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                            ) {
+                                Text(if (selected) "● ${tag.title}" else tag.title)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Box(Modifier.height(8.dp))
+    }
+}
+
+private fun Modifier.rightToGrid(enabled: Boolean, requester: FocusRequester): Modifier =
+    if (enabled) {
+        focusProperties { right = requester }
+    } else {
+        this
+    }
+
+/**
+ * Scrollt den umschlossenen Filterbereich ins Bild, sobald ein Kind den
+ * Fokus bekommt. Noetig, weil eine normale Column mit verticalScroll
+ * fokussierte Kinder nicht automatisch sichtbar macht.
+ */
+@Composable
+private fun BringIntoViewOnFocus(content: @Composable () -> Unit) {
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    Box(
+        modifier = Modifier
+            .bringIntoViewRequester(requester)
+            .onFocusChanged { state ->
+                if (state.hasFocus) {
+                    scope.launch { runCatching { requester.bringIntoView() } }
+                }
+            },
+    ) {
+        content()
     }
 }
 
@@ -306,12 +477,18 @@ private fun ChipFlow(
     pairs: List<Pair<String, String>>,
     selected: String,
     onSelect: (String) -> Unit,
+    rightmostModifier: Modifier = Modifier,
 ) {
-    pairs.chunked(3).forEach { rowPairs ->
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            rowPairs.forEach { (value, label) ->
-                OutlinedButton(onClick = { onSelect(value) }) {
-                    Text(if (selected == value) "● $label" else label)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        pairs.chunked(3).forEach { rowPairs ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowPairs.forEachIndexed { index, (value, label) ->
+                    OutlinedButton(
+                        onClick = { onSelect(value) },
+                        modifier = if (index == rowPairs.lastIndex) rightmostModifier else Modifier,
+                    ) {
+                        Text(if (selected == value) "● $label" else label)
+                    }
                 }
             }
         }
@@ -369,12 +546,33 @@ private fun DateEdit(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             OutlinedButton(
                 onClick = { iso?.let(onDone) },
-            ) { Text(if (iso != null) "Uebernehmen" else "Uebernehmen (unvollstaendig)") }
-            OutlinedButton(onClick = onCancel) { Text("Abbrechen") }
-            OutlinedButton(onClick = { onInput("") }) { Text("Leeren") }
+                enabled = iso != null,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .focusProperties { canFocus = iso != null },
+                contentPadding = PaddingValues(0.dp),
+            ) { Text("Uebernehmen") }
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.weight(1f).height(42.dp),
+                contentPadding = PaddingValues(0.dp),
+            ) { Text("Abbrechen") }
+            OutlinedButton(
+                onClick = { onInput("") },
+                enabled = input.isNotEmpty(),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .focusProperties { canFocus = input.isNotEmpty() },
+                contentPadding = PaddingValues(0.dp),
+            ) { Text("Leeren") }
         }
         val rows = listOf(
             listOf("7", "8", "9", "⌫"),

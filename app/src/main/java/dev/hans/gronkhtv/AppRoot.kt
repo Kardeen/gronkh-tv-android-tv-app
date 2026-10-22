@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
 import dev.hans.gronkhtv.data.AuthStore
 import dev.hans.gronkhtv.data.ProgressStore
@@ -47,6 +48,12 @@ fun AppRoot() {
     val progressStore = remember { ProgressStore(context) }
     val settingsStore = remember { SettingsStore(context) }
     val authStore = remember { AuthStore(context) }
+
+    // Der Nav-Host komponiert immer nur den aktuellen Screen. Damit die
+    // Videothek-Filter beim Oeffnen eines Videos und Zurueck nicht verloren
+    // gehen, wird ihr Saveable-Zustand fuer die Dauer des Detail-/Player-
+    // Aufenthalts zwischengespeichert.
+    val videothekStateHolder = rememberSaveableStateHolder()
 
     // Persistente Cookies an den API-Client haengen und die gespeicherte
     // Session validieren (200 = noch angemeldet; 204/401/419 = ausgeloggt).
@@ -116,9 +123,12 @@ fun AppRoot() {
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
             )
 
-            is VideothekRoute -> VideothekScreen(
-                onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
-            )
+            is VideothekRoute -> videothekStateHolder.SaveableStateProvider("videothek") {
+                VideothekScreen(
+                    loggedIn = authStore.account != null,
+                    onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
+                )
+            }
 
             is SearchRoute -> SearchScreen(
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
