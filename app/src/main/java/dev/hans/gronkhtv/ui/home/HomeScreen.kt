@@ -233,19 +233,18 @@ fun HomeScreen(
                     .border(1.dp, MaterialTheme.colorScheme.border, RoundedCornerShape(20.dp))
                     .padding(horizontal = 24.dp, vertical = 20.dp)
                     .onPreviewKeyEvent { event ->
-                        // Nur Pfeile abfangen, die das Panel verlassen
-                        // wuerden; ENTER und Aktionstasten unberuehrt lassen.
+                        // Alle vier Pfeilrichtungen schalten im Panel um:
+                        // mit jedem Pfeil wandert der Fokus auf den
+                        // anderen Button (Umlauf, egal aus welcher Richtung);
+                        // ENTER und Aktionstasten unberuehrt lassen.
                         if (event.type != KeyEventType.KeyDown) {
                             return@onPreviewKeyEvent false
                         }
                         when (event.key) {
-                            Key.DirectionLeft, Key.DirectionRight -> true
-                            Key.DirectionUp -> {
-                                if (!panelFocusOnBack) overlayBackFocus.requestFocus()
-                                true
-                            }
-                            Key.DirectionDown -> {
+                            Key.DirectionUp, Key.DirectionDown,
+                            Key.DirectionLeft, Key.DirectionRight -> {
                                 if (panelFocusOnBack) overlayAbmeldenFocus.requestFocus()
+                                else overlayBackFocus.requestFocus()
                                 true
                             }
                             else -> false
