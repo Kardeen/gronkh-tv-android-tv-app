@@ -184,7 +184,7 @@ fun CategoriesScreen(
             Text("Keine Kategorien gefunden.", modifier = Modifier.padding(24.dp))
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(6),
+                columns = GridCells.Adaptive(minSize = 132.dp),
                 contentPadding = PaddingValues(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),

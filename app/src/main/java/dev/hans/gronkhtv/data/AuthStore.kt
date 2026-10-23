@@ -15,7 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -67,30 +68,29 @@ class AuthStore(private val context: Context) {
     private val cookieListSerializer = ListSerializer(String.serializer())
 
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val cookieWriteMutex = Mutex()
 
     /** Name -> Cookie (im Cache, damit loadForRequest ohne DataStore-Lesezugriff laeuft). */
     private val cookieCache = LinkedHashMap<String, Cookie>()
 
-    init {
-        runBlocking {
-            runCatching {
-                context.authDataStore.data
-                    .catch { emit(emptyPreferences()) }
-                    .first()
-            }.onSuccess { prefs ->
-                val raw = prefs[cookiesKey]
-                if (raw != null) {
-                    runCatching { GronkhApi.json.decodeFromString(cookieListSerializer, raw) }
-                        .getOrNull()
-                        ?.mapNotNull { line -> parseCookie(line) }
-                        ?.forEach { cookieCache[it.name] = it }
-                }
-                val rawAcc = prefs[accountKey]
-                if (rawAcc != null) {
-                    runCatching { GronkhApi.json.decodeFromString(Account.serializer(), rawAcc) }
-                        .getOrNull()
-                        ?.let { account = it }
-                }
+    suspend fun initialize() {
+        runCatching {
+            context.authDataStore.data
+                .catch { emit(emptyPreferences()) }
+                .first()
+        }.onSuccess { prefs ->
+            val raw = prefs[cookiesKey]
+            if (raw != null) {
+                runCatching { GronkhApi.json.decodeFromString(cookieListSerializer, raw) }
+                    .getOrNull()
+                    ?.mapNotNull { line -> parseCookie(line) }
+                    ?.forEach { cookieCache[it.name] = it }
+            }
+            val rawAcc = prefs[accountKey]
+            if (rawAcc != null) {
+                runCatching { GronkhApi.json.decodeFromString(Account.serializer(), rawAcc) }
+                    .getOrNull()
+                    ?.let { account = it }
             }
         }
     }
@@ -111,11 +111,17 @@ class AuthStore(private val context: Context) {
             if (cookies.isEmpty()) return
             synchronized(this@AuthStore) {
                 cookies.forEach { cookieCache[it.name] = it }
-                val lines = cookieCache.values.map { it.toString() }
-                val json = GronkhApi.json.encodeToString(cookieListSerializer, lines)
-                runBlocking {
+            }
+            scope.launch {
+                cookieWriteMutex.withLock {
+                    val latest = synchronized(this@AuthStore) {
+                        GronkhApi.json.encodeToString(
+                            cookieListSerializer,
+                            cookieCache.values.map { it.toString() },
+                        )
+                    }
                     runCatching {
-                        context.authDataStore.edit { prefs -> prefs[cookiesKey] = json }
+                        context.authDataStore.edit { prefs -> prefs[cookiesKey] = latest }
                     }
                 }
             }
@@ -154,11 +160,13 @@ class AuthStore(private val context: Context) {
                 probe.code == 200 && probe.user != null -> setAccount(Account.fromChannel(probe.user))
                 probe.code == 204 || probe.code == 401 || probe.code == 419 -> {
                     account = null
-                    context.authDataStore.edit { prefs ->
-                        prefs.remove(accountKey)
-                        prefs.remove(cookiesKey)
-                    }
                     synchronized(this@AuthStore) { cookieCache.clear() }
+                    cookieWriteMutex.withLock {
+                        context.authDataStore.edit { prefs ->
+                            prefs.remove(accountKey)
+                            prefs.remove(cookiesKey)
+                        }
+                    }
                 }
             }
         }
@@ -168,10 +176,12 @@ class AuthStore(private val context: Context) {
     fun clearAuth() {
         account = null
         scope.launch {
-            runCatching {
-                context.authDataStore.edit { prefs ->
-                    prefs.remove(accountKey)
-                    prefs.remove(cookiesKey)
+            cookieWriteMutex.withLock {
+                runCatching {
+                    context.authDataStore.edit { prefs ->
+                        prefs.remove(accountKey)
+                        prefs.remove(cookiesKey)
+                    }
                 }
             }
         }

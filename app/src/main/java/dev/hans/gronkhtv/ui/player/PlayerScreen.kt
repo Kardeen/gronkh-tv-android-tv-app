@@ -1109,49 +1109,51 @@ private fun PlayerControls(
                 )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = formatDuration(positionMs / 1000),
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
-            )
-            OutlinedButton(
-                onClick = { onRowClick(0); onSeek(-SEEK_STEP_MS) },
-                modifier = Modifier.focusRequester(buttonFocuses[0]),
-            ) { Text("−10s") }
-            Button(
-                onClick = onTogglePlay,
-                modifier = Modifier.focusRequester(buttonFocuses[1]),
-            ) { Text(if (playing) "❚❚ Pause" else "▶ Play") }
-            OutlinedButton(
-                onClick = { onRowClick(2); onSeek(SEEK_STEP_MS) },
-                modifier = Modifier.focusRequester(buttonFocuses[2]),
-            ) { Text("+10s") }
-            OutlinedButton(
-                onClick = { onRowClick(3); onShowChapters() },
-                modifier = Modifier.focusRequester(buttonFocuses[3]),
-            ) { Text("Kapitel (${chapters.size})") }
-            OutlinedButton(
-                onClick = { onRowClick(4); onCycleQuality() },
-                modifier = Modifier.focusRequester(buttonFocuses[4]),
-            ) { Text(qualityLabel) }
-            OutlinedButton(
-                onClick = { onRowClick(5); onCycleSpeed() },
-                modifier = Modifier.focusRequester(buttonFocuses[5]),
-            ) { Text(speedLabel) }
-            Text(
-                text = "−${formatDuration((durationMs - positionMs).coerceAtLeast(0) / 1000)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.7f),
-            )
-            OutlinedButton(
-                onClick = onExit,
-                modifier = Modifier.focusRequester(buttonFocuses[6]),
-            ) { Text("Beenden") }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(formatDuration(positionMs / 1000), style = MaterialTheme.typography.labelMedium, color = Color.White)
+                OutlinedButton(
+                    onClick = { onRowClick(0); onSeek(-SEEK_STEP_MS) },
+                    modifier = Modifier.focusRequester(buttonFocuses[0]),
+                ) { Text("−10s") }
+                Button(onClick = onTogglePlay, modifier = Modifier.focusRequester(buttonFocuses[1])) {
+                    Text(if (playing) "❚❚ Pause" else "▶ Play")
+                }
+                OutlinedButton(
+                    onClick = { onRowClick(2); onSeek(SEEK_STEP_MS) },
+                    modifier = Modifier.focusRequester(buttonFocuses[2]),
+                ) { Text("+10s") }
+                Text(
+                    text = "−${formatDuration((durationMs - positionMs).coerceAtLeast(0) / 1000)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { onRowClick(3); onShowChapters() },
+                    modifier = Modifier.focusRequester(buttonFocuses[3]),
+                ) { Text("Kapitel (${chapters.size})") }
+                OutlinedButton(
+                    onClick = { onRowClick(4); onCycleQuality() },
+                    modifier = Modifier.focusRequester(buttonFocuses[4]),
+                ) { Text(qualityLabel) }
+                OutlinedButton(
+                    onClick = { onRowClick(5); onCycleSpeed() },
+                    modifier = Modifier.focusRequester(buttonFocuses[5]),
+                ) { Text(speedLabel) }
+                OutlinedButton(onClick = onExit, modifier = Modifier.focusRequester(buttonFocuses[6])) {
+                    Text("Beenden")
+                }
+            }
         }
     }
 }

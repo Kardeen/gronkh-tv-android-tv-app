@@ -59,8 +59,11 @@ fun AppRoot() {
     // Session validieren (200 = noch angemeldet; 204/401/419 = ausgeloggt).
     // Danach, sofern angemeldet, die Remote-Watch-History ins lokale
     // ProgressStore ueberfuehren (Fortsetzen-Liste cross-geraet).
-    remember { GronkhApi.attachCookieJar(authStore.cookieJar); true }
-    LaunchedEffect(Unit) { authStore.refreshSession() }
+    LaunchedEffect(authStore) {
+        authStore.initialize()
+        GronkhApi.attachCookieJar(authStore.cookieJar)
+        authStore.refreshSession()
+    }
 
     // Remote-Fortschritt holen und ins lokale ProgressStore merken. Lokal
     // weiter fortgeschrittene Eintraege werden nicht ueberschrieben - die
@@ -133,6 +136,7 @@ fun AppRoot() {
                         else -> null
                     }
                 },
+                returnFocusVideoUuid = (nav.lastPopped as? PlayerRoute)?.uuid,
             )
 
             is BrowseRoute -> BrowseScreen(
@@ -150,6 +154,7 @@ fun AppRoot() {
                 loggedIn = authStore.account != null,
                 onOpenLogin = { nav.push(LoginRoute) },
                 onPlay = { uuid, episode, startMs -> nav.push(PlayerRoute(uuid, episode, startMs)) },
+                returnFocusVideoUuid = (nav.lastPopped as? PlayerRoute)?.uuid,
             )
 
             is SearchRoute -> SearchScreen(

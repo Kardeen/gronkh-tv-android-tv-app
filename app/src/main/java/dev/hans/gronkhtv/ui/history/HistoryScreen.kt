@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -44,11 +45,13 @@ import coil3.compose.AsyncImagePainter
 import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.WatchedEntry
 import dev.hans.gronkhtv.ui.components.ErrorBox
+import dev.hans.gronkhtv.ui.components.WatchedVideoCard
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.bigThumbnailUrl
 import dev.hans.gronkhtv.util.formatDate
 import dev.hans.gronkhtv.util.formatDuration
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * Verlauf-Screen (GET /watched/history, nur angemeldet): Kachel im Stil der
@@ -61,6 +64,7 @@ fun HistoryScreen(
     loggedIn: Boolean,
     onOpenLogin: () -> Unit,
     onPlay: (uuid: String, episode: Int, startMs: Long) -> Unit,
+    returnFocusVideoUuid: String? = null,
 ) {
     if (!loggedIn) {
         Column(
@@ -94,6 +98,16 @@ fun HistoryScreen(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val returnFocus = remember(returnFocusVideoUuid) { FocusRequester() }
+    var focusRestored by remember(returnFocusVideoUuid) { mutableStateOf(false) }
+
+    LaunchedEffect(entries, returnFocusVideoUuid) {
+        if (!focusRestored && returnFocusVideoUuid != null && entries.any { it.video.id == returnFocusVideoUuid }) {
+            delay(100)
+            returnFocus.requestFocus()
+            focusRestored = true
+        }
+    }
 
     suspend fun loadNext() {
         if (loading || page >= lastPage) return
@@ -193,8 +207,14 @@ fun HistoryScreen(
                     key = { index -> entries[index].video.id.ifEmpty { "idx-$index" } },
                 ) { index ->
                     val entry = entries[index]
-                    WatchedCard(
-                        entry = entry,
+                    WatchedVideoCard(
+                        title = entry.video.title,
+                        thumbnail = entry.video.urls.thumbnail,
+                        positionSec = entry.offsetEnd,
+                        durationSec = entry.video.meta.duration,
+                        lastWatched = entry.createdAt,
+                        categoryTitle = entry.video.chapters.firstOrNull()?.category?.title,
+                        focusRequester = if (entry.video.id == returnFocusVideoUuid) returnFocus else null,
                         onClick = {
                             onPlay(entry.video.id, entry.video.episode, entry.offsetEnd * 1000)
                         },

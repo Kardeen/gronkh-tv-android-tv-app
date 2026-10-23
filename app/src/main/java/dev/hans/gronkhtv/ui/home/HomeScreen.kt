@@ -57,6 +57,7 @@ import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.Video
 import dev.hans.gronkhtv.ui.components.ErrorBox
 import dev.hans.gronkhtv.ui.components.VideoCard
+import dev.hans.gronkhtv.ui.components.WatchedVideoCard
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
 import dev.hans.gronkhtv.util.shortName
@@ -87,6 +88,7 @@ fun HomeScreen(
     progressStore: ProgressStore,
     authStore: AuthStore,
     returnFocusTab: HomeFocusTab? = null,
+    returnFocusVideoUuid: String? = null,
 ) {
     var state by remember { mutableStateOf(HomeUiState()) }
     var resumeEntries by remember { mutableStateOf<List<ProgressEntry>>(emptyList()) }
@@ -244,7 +246,7 @@ fun HomeScreen(
             }
         } else {
             if (resumeEntries.isNotEmpty()) {
-                item { ResumeRow(entries = resumeEntries, onPlay = onPlayVideo) }
+                item { ResumeRow(entries = resumeEntries, onPlay = onPlayVideo, focusUuid = returnFocusVideoUuid) }
             }
             when (val newest = state.newest) {
                 null -> item { SectionLoading("Neueste Videos") }
@@ -409,7 +411,12 @@ private fun VideoRow(title: String, videos: List<Video>, onOpenVideo: (Video) ->
 private fun ResumeRow(
     entries: List<ProgressEntry>,
     onPlay: (uuid: String, episode: Int, startMs: Long) -> Unit,
+    focusUuid: String? = null,
 ) {
+    val resumeFocus = remember(focusUuid) { FocusRequester() }
+    LaunchedEffect(focusUuid, entries) {
+        if (focusUuid != null && entries.any { it.uuid == focusUuid }) resumeFocus.requestFocus()
+    }
     Column(modifier = Modifier.padding(vertical = 8.dp)) {
         Text(
             text = "Fortsetzen",
@@ -423,59 +430,15 @@ private fun ResumeRow(
             modifier = Modifier.padding(top = 8.dp),
         ) {
             items(entries, key = { it.episode }) { entry ->
-                Card(
+                WatchedVideoCard(
+                    title = entry.title,
+                    thumbnail = entry.thumbnail,
+                    positionSec = entry.positionSec,
+                    durationSec = entry.durationSec,
                     onClick = { onPlay(entry.uuid, entry.episode, entry.positionSec * 1000) },
                     modifier = Modifier.width(250.dp),
-                    scale = CardDefaults.scale(focusedScale = 1.06f),
-                ) {
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            AsyncImage(
-                                model = entry.thumbnail,
-                                contentDescription = entry.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                            )
-                            val fraction = if (entry.durationSec > 0)
-                                (entry.positionSec.toFloat() / entry.durationSec).coerceIn(0f, 1f)
-                            else 0f
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                                    .background(Color.Black.copy(alpha = 0.6f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(fraction)
-                                        .height(4.dp)
-                                        .background(GronkhGreen)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-                            Text(
-                                text = entry.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "Weiter bei ${formatDuration(entry.positionSec)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                    }
-                }
+                    focusRequester = if (entry.uuid == focusUuid) resumeFocus else null,
+                )
             }
         }
     }
