@@ -15,6 +15,7 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `1fd92db` — Player: Wiedergabegeschwindigkeit zyklisch in der Steuerleiste
 - `0b70a11` — Kategorie-Badge auf VideoCards und Verlauf-Kacheln
 - `23ff2e6` — Vorschaubild beim Spulen entfernt, Einstellungen zum Konto-Button vereinfacht
+- `a91d24a` — Verlauf als Option im Konto-Menue: Leisten-Reiter entfernt, Abmelden ins Menue
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
@@ -54,13 +55,15 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
 - [x] Sprite-Vorschau beim Spulen komplett entfernt: `SettingsStore` gelöscht, `fetchText`/VTT-Laden/Sprite-Zellen raus (`ScrubPreview.kt` → `ScrubOverlay.kt`, nur noch Zielzeit + Kapitel + Balken). Spul-Overlay live am AVD verifiziert (Halten via `input keyevent --duration 2500 21`: Overlay mit `◀/5:57:41` + `Kapitel: …`, keine Bildzelle).
 - [x] Reiter `Einstellungen` entfernt; der Konto-Button in der Leiste („Anmelden"/Username) öffnet nun die umgetaufte Konto-Seite (`SettingsRoute`/`SettingsScreen` unbenannt aus Nav-Kompatibilität mit bereits geretteten App-Zuständen; SerialName bleibt `settings`).
 - [x] Username im Leisten-Button und auf der Konto-Seite mit `shortName()` nach 10 Zeichen abgeschnitten (`...`); `maxLines=1` + Ellipsis als Fallback gegen UI-Umbruch.
+- [x] Verlauf als Option im Konto-Menue: Die Reiter `Verlauf` und die Konto-Seite entfallen; der Username-Button oeffnet eingeloggt ein Inline-Menue unter der Leiste mit `Verlauf` und `Abmelden` (Logout wie zuvor im `GronkhApi.logout()` + `authStore.clearAuth()`), ausgeloggt öffnet der Button direkt die Anmeldung. Fokus wandert beim Oeffnen auf `Verlauf`, BACK schliesst das Menue nicht die App (BackHandler in HomeScreen); live am AVD verifiziert (Oeffnen, BACK, Verlauf-Eintrag mit 10 Videos, Rueckkehr).
+  - `SettingsRoute` (SerialName `settings`) bleibt als tote Route registriert: breits gerettete App-Zustaende aelterer Versionen serialisieren sie noch; beim Restaurieren wird sofort wieder `pop()` ausgefuehrt (`AppRoot`).
 
 ## Offen
 
 - [ ] **Logout-Verhalten** (nur nach erneuter Anmeldung testbar, da der Test die Session zerstört):
   - [ ] Geschaute-Auswahl fällt beim Logout auf `Nein` zurück.
   - [ ] Die Buttons sind nach dem Logout wieder gesperrt.
-  - [ ] Verlauf-Reiter zeigt nach dem Logout den Anmelde-Hinweis statt der Liste.
+  - [ ] Der Verlauf ist nach dem Logout über das Konto-Menue nicht mehr erreichbar (Button oeffnet direkt die Anmeldung).
 - [ ] Fokus-Restauration nach Rückkehr aus dem Player: im Verlauf landet der Fokus auf der ersten Karte statt auf der geöffneten (Videothek gleiches Verhalten prüfen — evtl. generell lösen).
 - [ ] Optional: Wiedergabegeschwindigkeit als App-Einstellung persistieren (aktuell pro Player-Start zurück auf 1x; DataStore-Anschluss dafür wieder nötig, seit `SettingsStore` gelöscht ist).
 - [ ] Optional: Verhalten auf echter TV-Hardware / zweitem Emulator gegenprüfen.
