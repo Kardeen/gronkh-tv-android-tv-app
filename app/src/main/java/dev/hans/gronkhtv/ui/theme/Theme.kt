@@ -1,11 +1,9 @@
 package dev.hans.gronkhtv.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.tv.material3.ColorScheme
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
-import androidx.tv.material3.lightColorScheme
 
 val GronkhGreen = androidx.compose.ui.graphics.Color(0xFF77B255)
 val GronkhGreenDim = androidx.compose.ui.graphics.Color(0xFF4E7A2E)
@@ -26,14 +24,10 @@ private val GronkhDarkColors = darkColorScheme(
     border = androidx.compose.ui.graphics.Color(0xFF2E3A32),
 )
 
-private val GronkhLightColors = lightColorScheme(
-    primary = GronkhGreen,
-    onPrimary = androidx.compose.ui.graphics.Color.Black,
-)
-
 @Composable
 fun GronkhTheme(content: @Composable () -> Unit) {
-    // TV-Apps sind praktisch immer dunkel; Light-Schema nur als Fallback.
-    val colors = if (isSystemInDarkTheme()) GronkhDarkColors else GronkhLightColors
-    MaterialTheme(colorScheme = colors, content = content)
+    // Immer dunkel: Viele TV-Systeme melden "hell" (isSystemInDarkTheme war
+    // dort false und liess die App mit Standard-Light-Farben aufleuchten);
+    // eine TV-App ist bei Nacht im Wohnzimmer praktisch immer dunkel.
+    MaterialTheme(colorScheme = GronkhDarkColors, content = content)
 }
