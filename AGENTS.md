@@ -24,7 +24,7 @@ app/src/main/java/dev/hans/gronkhtv/
 └── ui/
     ├── home/HomeScreen.kt       # Fortsetzen-Zeile + Neueste Videos
     ├── browse/BrowseScreen.kt   # Sortier-Chips + paginierte Videoliste
-    ├── search/SearchScreen.kt   # On-Screen-Keyboard (D-Pad-Typing) + Ergebnisse
+    ├── search/SearchScreen.kt   # Systemtastatur-Feld (IME) + Live-Ergebnisse
     ├── categories/              # Kategorienliste + Videos einer Kategorie
     ├── detail/DetailScreen.kt   # Detailseite eines Videos
     ├── player/PlayerScreen.kt   # ExoPlayer-Player, Qualitätswahl, Chapters, Controls
@@ -47,8 +47,12 @@ app/src/main/java/dev/hans/gronkhtv/
 - **Qualitätswechsel im Player** über komplette Re-Preparation (`setMediaItem → seekTo → prepare`),
   NICHT im laufenden Stream wechseln (Mid-Stream-Wechsel kann Decoder/Surface einfrieren,
   Frame wird dann gezoomt/gequetscht gerendert).
-- **Keine Android-TV-unterstützten Inputs annehmen:** Fernbedienungen haben keine Texteingabe →
-  On-Screen-Keyboard mit fester Klick-Zielgröße (42 dp Zeilenhöhe); Layout nicht verändern.
+- **Texteingabe über die System-Tastatur (IME):** Fernbedienungen haben keine Buchstaben →
+  die Felder (Suche, Anmelden) nutzen das TV-IME (Gboard TV bzw. Fire TV-Keyboard) über das
+  geteilte `SystemField` (`ui/components/SystemField.kt`); es öffnet sich bei Fokus/CENTER,
+  BACK schließt es. Das 42-dp-On-Screen-Keyboard bleibt nur als Login-Fallback (Schalter).
+  UP/DOWN darf vom Feld nicht geschluckt werden (sonst kein Weg in die Ergebnisse) —
+  das Suchlayout hält Feld oben und Ergebnisse unterhalb, damit die Fokus-Suche pendelt.
 
 ## Bauen
 
