@@ -70,6 +70,10 @@ private data class HomeUiState(
     val error: String? = null,
 )
 
+/** Leisten-Reiter, auf den nach der Rueckkehr aus einem Unter-Screen der
+ *  Fokus gelegt wird (siehe returnFocusTab in HomeScreen). */
+enum class HomeFocusTab { AlleStreams, Videothek, Suche, Kategorien, Verlauf, Konto }
+
 @Composable
 fun HomeScreen(
     onOpenAll: () -> Unit,
@@ -82,6 +86,7 @@ fun HomeScreen(
     onPlayVideo: (uuid: String, episode: Int, startMs: Long) -> Unit,
     progressStore: ProgressStore,
     authStore: AuthStore,
+    returnFocusTab: HomeFocusTab? = null,
 ) {
     var state by remember { mutableStateOf(HomeUiState()) }
     var resumeEntries by remember { mutableStateOf<List<ProgressEntry>>(emptyList()) }
@@ -102,6 +107,13 @@ fun HomeScreen(
     val userButtonFocus = remember { FocusRequester() }
     val overlayBackFocus = remember { FocusRequester() }
     val overlayAbmeldenFocus = remember { FocusRequester() }
+    // Eine Requester-Referenz pro Leisten-Pill, damit returnFocusTab den
+    // Fokus gezielt auf den Ursprungs-Reiter legen kann.
+    val alleStreamsFocus = remember { FocusRequester() }
+    val videothekFocus = remember { FocusRequester() }
+    val sucheFocus = remember { FocusRequester() }
+    val kategorienFocus = remember { FocusRequester() }
+    val verlaufFocus = remember { FocusRequester() }
 
     suspend fun loadAll() {
         try {
@@ -141,6 +153,27 @@ fun HomeScreen(
     // ist die Wurzel des Nav-Stacks und hat daher sonst keinen BackHandler).
     BackHandler(enabled = accountMenuOpen) { accountMenuOpen = false }
 
+    // Nach Rueckkehr aus einem Unter-Screen (BACK) liegt der Fokus auf dem
+    // Leisten-Reiter des Ursprungs-Screens statt pauschal auf "Alle
+    // Streams". Das Leisten-Item ist das erste der Liste und sofort
+    // komponiert; das kurze delay gibt dem Fokussystem Zeit, den neuen
+    // Screen zu verankern. Ohne returnFocusTab (App-Start, restaurierter
+    // Stack, Rueckkehr aus Detail/Player) kein Eingriff - dort gilt der
+    // Standard-Fokus erster Button.
+    LaunchedEffect(returnFocusTab) {
+        if (returnFocusTab != null) {
+            delay(100)
+            when (returnFocusTab) {
+                HomeFocusTab.AlleStreams -> alleStreamsFocus.requestFocus()
+                HomeFocusTab.Videothek -> videothekFocus.requestFocus()
+                HomeFocusTab.Suche -> sucheFocus.requestFocus()
+                HomeFocusTab.Kategorien -> kategorienFocus.requestFocus()
+                HomeFocusTab.Verlauf -> verlaufFocus.requestFocus()
+                HomeFocusTab.Konto -> userButtonFocus.requestFocus()
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 24.dp),
@@ -157,14 +190,29 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.width(16.dp))
-                Button(onClick = onOpenAll) { Text("Alle Streams") }
-                Button(onClick = onOpenVideothek) { Text("Videothek") }
-                Button(onClick = onOpenSearch) { Text("Suche") }
-                Button(onClick = onOpenCategories) { Text("Kategorien") }
+                Button(
+                    onClick = onOpenAll,
+                    modifier = Modifier.focusRequester(alleStreamsFocus),
+                ) { Text("Alle Streams") }
+                Button(
+                    onClick = onOpenVideothek,
+                    modifier = Modifier.focusRequester(videothekFocus),
+                ) { Text("Videothek") }
+                Button(
+                    onClick = onOpenSearch,
+                    modifier = Modifier.focusRequester(sucheFocus),
+                ) { Text("Suche") }
+                Button(
+                    onClick = onOpenCategories,
+                    modifier = Modifier.focusRequester(kategorienFocus),
+                ) { Text("Kategorien") }
                 // Verlauf wieder mit in der Reihe, aber nur angemeldet
                 // (ohne Session liefert die History-API nichts Nuetzliches).
                 if (authStore.account != null) {
-                    Button(onClick = onOpenHistory) { Text("Verlauf") }
+                    Button(
+                        onClick = onOpenHistory,
+                        modifier = Modifier.focusRequester(verlaufFocus),
+                    ) { Text("Verlauf") }
                 }
                 // Konto-Einstieg: ausgeloggt direkt zum Anmelde-Screen;
                 // eingeloggt oeffnet er das Konto-Overlay (Abmelden/

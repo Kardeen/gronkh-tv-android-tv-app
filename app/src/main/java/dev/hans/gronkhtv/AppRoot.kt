@@ -29,6 +29,7 @@ import dev.hans.gronkhtv.ui.browse.BrowseScreen
 import dev.hans.gronkhtv.ui.categories.CategoriesScreen
 import dev.hans.gronkhtv.ui.categories.CategoryVideosScreen
 import dev.hans.gronkhtv.ui.detail.DetailScreen
+import dev.hans.gronkhtv.ui.home.HomeFocusTab
 import dev.hans.gronkhtv.ui.home.HomeScreen
 import dev.hans.gronkhtv.ui.history.HistoryScreen
 import dev.hans.gronkhtv.ui.login.LoginScreen
@@ -116,6 +117,22 @@ fun AppRoot() {
                 onPlayVideo = { uuid, episode, startMs -> nav.push(PlayerRoute(uuid, episode, startMs)) },
                 progressStore = progressStore,
                 authStore = authStore,
+                // Fokus nach Rueckkehr auf den Ursprungs-Reiter: die beim
+                // letzten pop() entfernte Route entspricht dem Reiter, aus
+                // dem der Screen geoeffnet war. Detail/Player oeffnen direkt
+                // aus dem Home-Inhalt => null, der Standard-Fokus ("Alle
+                // Streams"-Pill) bleibt.
+                returnFocusTab = nav.lastPopped?.let { popped ->
+                    when (popped) {
+                        is BrowseRoute -> HomeFocusTab.AlleStreams
+                        VideothekRoute -> HomeFocusTab.Videothek
+                        SearchRoute -> HomeFocusTab.Suche
+                        CategoriesRoute -> HomeFocusTab.Kategorien
+                        HistoryRoute -> HomeFocusTab.Verlauf
+                        LoginRoute -> HomeFocusTab.Konto
+                        else -> null
+                    }
+                },
             )
 
             is BrowseRoute -> BrowseScreen(

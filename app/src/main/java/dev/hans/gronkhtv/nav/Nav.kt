@@ -69,6 +69,13 @@ class NavState(initial: Route) {
     var stack: List<Route> by mutableStateOf(listOf(initial))
         private set
 
+    // Zuletzt per pop() entfernte Route: HomeScreen legt damit nach der
+    // Rueckkehr den Fokus auf den Ursprungs-Reiter (BACK aus der Videothek
+    // => Videothek-Pill statt "Alle Streams"). Nur beim App-Start bzw. aus
+    // einem restaurierten Stack null - dort gilt der Standard-Fokus.
+    var lastPopped: Route? by mutableStateOf(null)
+        private set
+
     val current: Route get() = stack.last()
 
     fun push(route: Route) {
@@ -76,7 +83,10 @@ class NavState(initial: Route) {
     }
 
     fun pop() {
-        if (stack.size > 1) stack = stack.dropLast(1)
+        if (stack.size > 1) {
+            lastPopped = stack.last()
+            stack = stack.dropLast(1)
+        }
     }
 
     companion object {
