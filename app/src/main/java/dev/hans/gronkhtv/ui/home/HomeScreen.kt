@@ -1,5 +1,6 @@
 package dev.hans.gronkhtv.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +52,7 @@ import dev.hans.gronkhtv.ui.components.VideoCard
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
 import dev.hans.gronkhtv.util.shortName
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class HomeUiState(
@@ -65,7 +69,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenAccount: () -> Unit,
+    onOpenLogin: () -> Unit,
     onOpenVideo: (Video) -> Unit,
     onPlayVideo: (uuid: String, episode: Int, startMs: Long) -> Unit,
     progressStore: ProgressStore,
@@ -74,6 +78,16 @@ fun HomeScreen(
     var state by remember { mutableStateOf(HomeUiState()) }
     var resumeEntries by remember { mutableStateOf<List<ProgressEntry>>(emptyList()) }
     val scope = rememberCoroutineScope()
+
+    // Konto-Menue unter dem Username-Button (Exit-Zustand Antworten):
+    // eingeloggt zeigt es Verlauf und Abmelden; ausgeloggt geht der
+    // Button direkt zum Anmelde-Screen, das Menue gibt es dann nicht.
+    var accountMenuOpen by remember { mutableStateOf(false) }
+    var logoutBusy by remember { mutableStateOf(false) }
+    var logoutError by remember { mutableStateOf<String?>(null) }
+    var wasMenuOpen by remember { mutableStateOf(false) }
+    val userButtonFocus = remember { FocusRequester() }
+    val menuVerlaufFocus = remember { FocusRequester() }
 
     suspend fun loadAll() {
         try {
@@ -91,6 +105,26 @@ fun HomeScreen(
         resumeEntries = progressStore.all().filter { it.isResumable }
         loadAll()
     }
+
+    // Beim Oeffnen des Menues wandert der Fokus auf den Verlauf-Eintrag;
+    // beim Schliessen kehrt er auf den Username-Button zurueck (sonst rutscht
+    // der Fokus nach dem Klick auf einen Menueeintrag ins Leere). Der
+    // wasMenuOpen-Zaehler verhindert, dass der App-Start den Username-Button
+    // fokussiert statt des bisherigen Standard-Fokus.
+    LaunchedEffect(accountMenuOpen) {
+        if (accountMenuOpen) {
+            delay(80)
+            menuVerlaufFocus.requestFocus()
+            wasMenuOpen = true
+        } else if (wasMenuOpen) {
+            wasMenuOpen = false
+            userButtonFocus.requestFocus()
+        }
+    }
+
+    // Menue zuerst schliessen, bevor System-Back die App beendet (Home
+    // ist die Wurzel des Nav-Stacks und hat daher sonst keinen BackHandler).
+    BackHandler(enabled = accountMenuOpen) { accountMenuOpen = false }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -112,19 +146,74 @@ fun HomeScreen(
                 Button(onClick = onOpenVideothek) { Text("Videothek") }
                 Button(onClick = onOpenSearch) { Text("Suche") }
                 Button(onClick = onOpenCategories) { Text("Kategorien") }
-                Button(onClick = onOpenHistory) { Text("Verlauf") }
-                // Konto-Einstieg in der Leiste (ohne eigenen Einstellungs-
-                // Reiter): ausgeloggt zum Anmelde-Screen, eingeloggt zur
-                // Konto-Verwaltung (Abmelden liegt dort). Nutzername auf
-                // 10 Zeichen gekuerzt, damit lange Namen die Leiste nicht
+                // Konto-Einstieg in der Leiste am Ende (ohne eigene Reiter):
+                // ausgeloggt direkt zum Anmelde-Screen; eingeloggt oeffnet er
+                // das Menue mit Verlauf und Abmelden. Nutzername auf 10
+                // Zeichen gekuerzt, damit lange Namen die Leiste nicht
                 // umbrechen; maxLines=1 ist der Fallback fuer schmale Screens.
-                Button(onClick = onOpenAccount) {
+                Button(
+                    onClick = {
+                        if (authStore.account == null) onOpenLogin() else accountMenuOpen = !accountMenuOpen
+                    },
+                    modifier = Modifier.focusRequester(userButtonFocus),
+                ) {
                     val name = authStore.account?.displayname
                     Text(
                         text = if (name != null) shortName(name) else "Anmelden",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+        }
+
+        // Konto-Menue unter der Leiste (D-Pad-eigenes Inline-Menue, kein
+        // Popup): erscheint nur eingeloggt. BACK schliesst es, bevor das
+        // System die App beendet; deshalb der eigene BackHandler unten.
+        if (accountMenuOpen) {
+            item {
+                Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                accountMenuOpen = false
+                                onOpenHistory()
+                            },
+                            modifier = Modifier.focusRequester(menuVerlaufFocus),
+                        ) { Text("Verlauf") }
+                        Button(
+                            onClick = {
+                                // Abmelden schliesst das Menue nur bei Erfolg;
+                                // bei Fehler bleibt es offen und zeigt den Hinweis.
+                                scope.launch {
+                                    logoutBusy = true
+                                    logoutError = null
+                                    val ok = runCatching { GronkhApi.logout() }.getOrDefault(false)
+                                    logoutBusy = false
+                                    if (ok) {
+                                        authStore.clearAuth()
+                                        accountMenuOpen = false
+                                    } else {
+                                        logoutError = "Abmeldung beim Backend fehlgeschlagen (lokal bleibt die Session)."
+                                    }
+                                }
+                            },
+                            enabled = !logoutBusy,
+                        ) {
+                            Text(if (logoutBusy) "Abmelden ..." else "Abmelden")
+                        }
+                    }
+                    logoutError?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
             }
         }

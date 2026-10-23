@@ -30,6 +30,12 @@ data object SearchRoute : Route
 @SerialName("categories")
 data object CategoriesRoute : Route
 
+/**
+ * Obsolete: Frueher die "Einstellungen"-Route (Konto-Seite). Seit dem
+ * Konto-Menue in der Home-Leiste unbenutzt; die Klasse bleibt registriert,
+ * damit bereits gerettete Nav-Zustaende (rememberSaveable aus einer
+ * aelteren App-Version, SerialName "settings") noch dekodieren koennen.
+ */
 @Serializable
 @SerialName("settings")
 data object SettingsRoute : Route

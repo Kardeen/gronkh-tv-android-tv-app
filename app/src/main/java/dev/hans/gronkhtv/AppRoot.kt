@@ -34,7 +34,6 @@ import dev.hans.gronkhtv.ui.history.HistoryScreen
 import dev.hans.gronkhtv.ui.login.LoginScreen
 import dev.hans.gronkhtv.ui.player.PlayerScreen
 import dev.hans.gronkhtv.ui.search.SearchScreen
-import dev.hans.gronkhtv.ui.settings.SettingsScreen
 import dev.hans.gronkhtv.ui.videothek.VideothekScreen
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -112,11 +111,7 @@ fun AppRoot() {
                 onOpenSearch = { nav.push(SearchRoute) },
                 onOpenCategories = { nav.push(CategoriesRoute) },
                 onOpenHistory = { nav.push(HistoryRoute) },
-                // Der Konto-Button in der Leiste: ausgeloggt Anmelde-Screen,
-                // eingeloggt die Konto-Seite (Abmelden liegt dort).
-                onOpenAccount = {
-                    if (authStore.account != null) nav.push(SettingsRoute) else nav.push(LoginRoute)
-                },
+                onOpenLogin = { nav.push(LoginRoute) },
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
                 onPlayVideo = { uuid, episode, startMs -> nav.push(PlayerRoute(uuid, episode, startMs)) },
                 progressStore = progressStore,
@@ -173,10 +168,10 @@ fun AppRoot() {
                 onExit = { nav.pop() },
             )
 
-            is SettingsRoute -> SettingsScreen(
-                authStore = authStore,
-                onOpenLogin = { nav.push(LoginRoute) },
-            )
+            // Obsolete Route (frueher Konto-Seite): kann nur noch aus einem
+            // geretteten Nav-Zustand einer aelteren App-Version restauriert
+            // werden; dann direkt wieder zurueck zur Home-Wurzel.
+            is SettingsRoute -> LaunchedEffect(Unit) { nav.pop() }
 
             is LoginRoute -> LoginScreen(
                 onLoggedIn = { user ->
