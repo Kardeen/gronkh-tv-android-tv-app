@@ -47,6 +47,7 @@ fun PaginatedVideoGrid(
     // sichtbare Karte gehaengt, damit RIGHT aus den Filtern immer in der
     // Liste landet (auch wenn schon nach unten gescrollt wurde).
     focusRequester: FocusRequester? = null,
+    focusFirstItemRequester: FocusRequester? = null,
     onResultsCount: (Int) -> Unit = {},
     onInitialLoadComplete: () -> Unit = {},
     // Meldet, sobald die erste Seite im Raster liegt; die Filterleiste
@@ -146,10 +147,12 @@ fun PaginatedVideoGrid(
                     VideoCard(
                         video = video,
                         onClick = { onVideoClick(video) },
-                        modifier = if (index == firstVisibleIndex && focusRequester != null) {
-                            Modifier.focusRequester(focusRequester)
-                        } else {
-                            Modifier
+                        modifier = when {
+                            index == 0 && focusFirstItemRequester != null ->
+                                Modifier.focusRequester(focusFirstItemRequester)
+                            index == firstVisibleIndex && focusRequester != null ->
+                                Modifier.focusRequester(focusRequester)
+                            else -> Modifier
                         },
                     )
                 }

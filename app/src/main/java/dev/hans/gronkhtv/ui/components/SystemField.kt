@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,6 +84,7 @@ fun SystemField(
     isActive: Boolean,
     focusRequester: FocusRequester? = null,
     onActivate: () -> Unit,
+    onImeAction: (() -> Unit)? = null,
     onNavPrevious: (() -> Unit)? = null,
     onNavNext: (() -> Unit)? = null,
 ) {
@@ -153,6 +155,14 @@ fun SystemField(
                     .copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(GronkhGreen),
                 keyboardOptions = keyboardOptions,
+                keyboardActions = onImeAction?.let { action ->
+                    KeyboardActions(
+                        onDone = { action() },
+                        onGo = { action() },
+                        onNext = { action() },
+                        onSearch = { action() },
+                    )
+                } ?: KeyboardActions.Default,
                 visualTransformation = if (passwordType && !showPlain) {
                     PasswordVisualTransformation()
                 } else {

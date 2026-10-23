@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +75,7 @@ fun SearchScreen(
     var categories by remember { mutableStateOf(CategoryCache.entries) }
     var videoCount by remember(query) { mutableStateOf(0) }
     var videoLoaded by remember(query) { mutableStateOf(false) }
+    var videoFocusPending by remember(query) { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
     // Fokus-Anker fuer DOWN aus dem Suchfeld: erste Kategorie-Kachel wenn
     // Treffer vorhanden, sonst erste sichtbare Karte im Ergebnis-Raster
@@ -96,6 +98,23 @@ fun SearchScreen(
         else categories
             .orEmpty()
             .filter { it.title.contains(q, ignoreCase = true) }
+    }
+
+    LaunchedEffect(videoFocusPending, videoCount, videoLoaded, matches) {
+        if (videoFocusPending) {
+            when {
+                videoCount > 0 -> {
+                    withFrameNanos { }
+                    if (runCatching { resultsFocus.requestFocus() }.isSuccess) {
+                        videoFocusPending = false
+                    }
+                }
+                videoLoaded -> {
+                    if (matches.isNotEmpty()) runCatching { categoryFocus.requestFocus() }
+                    videoFocusPending = false
+                }
+            }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -121,6 +140,10 @@ fun SearchScreen(
                     isActive = false,
                     focusRequester = fieldFocus,
                     onActivate = {},
+                    onImeAction = {
+                        hideIme(view, keyboardManager)
+                        videoFocusPending = true
+                    },
                     // DOWN: das BasicTextField wuerde UP/DOWN fuer den Cursor
                     // schlucken, daher gezielt in die Ergebnisse anziehen
                     // (runCatching, falls noch keine Karte komponiert ist -
@@ -157,8 +180,8 @@ fun SearchScreen(
                         loaderKey = query.trim(),
                         loader = { page -> GronkhApi.search(query = query.trim(), page = page) },
                         onVideoClick = onOpenVideo,
-                        columns = if (hasCategories) 1 else 2,
-                        focusRequester = resultsFocus,
+                        columns = if (hasCategories) 3 else 2,
+                        focusFirstItemRequester = resultsFocus,
                         onResultsCount = { videoCount = it },
                         onInitialLoadComplete = { videoLoaded = true },
                         modifier = Modifier.weight(if (hasCategories && hasVideos) 0.62f else 1f),
