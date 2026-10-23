@@ -263,11 +263,6 @@ object GronkhApi {
         return json.decodeFromString<TagListResponse>(body).data
     }
 
-    /**
-     * Rohtext-Download (z. B. Sprite-Preview-VTT fuer die Scrub-Vorschau im Player).
-     */
-    suspend fun fetchText(url: String): String = httpGet(url)
-
     // ---- Anmeldung ----
 
     /**

@@ -48,6 +48,7 @@ import dev.hans.gronkhtv.ui.components.ErrorBox
 import dev.hans.gronkhtv.ui.components.VideoCard
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.formatDuration
+import dev.hans.gronkhtv.util.shortName
 import kotlinx.coroutines.launch
 
 private data class HomeUiState(
@@ -64,8 +65,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenLogin: () -> Unit,
+    onOpenAccount: () -> Unit,
     onOpenVideo: (Video) -> Unit,
     onPlayVideo: (uuid: String, episode: Int, startMs: Long) -> Unit,
     progressStore: ProgressStore,
@@ -113,13 +113,18 @@ fun HomeScreen(
                 Button(onClick = onOpenSearch) { Text("Suche") }
                 Button(onClick = onOpenCategories) { Text("Kategorien") }
                 Button(onClick = onOpenHistory) { Text("Verlauf") }
-                Button(onClick = onOpenSettings) { Text("Einstellungen") }
-                // Konto-Einstieg in der Leiste: ausgeloggt zum Anmelde-Screen,
-                // eingeloggt zur Konto-Verwaltung (Abmelden liegt dort).
-                Button(onClick = {
-                    if (authStore.account != null) onOpenSettings() else onOpenLogin()
-                }) {
-                    Text(authStore.account?.displayname ?: "Anmelden")
+                // Konto-Einstieg in der Leiste (ohne eigenen Einstellungs-
+                // Reiter): ausgeloggt zum Anmelde-Screen, eingeloggt zur
+                // Konto-Verwaltung (Abmelden liegt dort). Nutzername auf
+                // 10 Zeichen gekuerzt, damit lange Namen die Leiste nicht
+                // umbrechen; maxLines=1 ist der Fallback fuer schmale Screens.
+                Button(onClick = onOpenAccount) {
+                    val name = authStore.account?.displayname
+                    Text(
+                        text = if (name != null) shortName(name) else "Anmelden",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

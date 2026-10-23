@@ -24,6 +24,14 @@ fun formatViews(views: Int): String =
     NumberFormat.getIntegerInstance(Locale.GERMANY).format(views.toLong())
 
 /**
+ * Nutzernamen fuer schmale Plaetze (Konto-Button in der Home-Leiste) auf
+ * 10 Zeichen kuerzen und mit "..." markieren, damit lange Namen die
+ * Leiste nicht umbrechen oder sprengen.
+ */
+fun shortName(name: String): String =
+    if (name.length > 10) name.take(10) + "..." else name
+
+/**
  * Aeltere Videos (bis Episode 1102) haben 640x360-Thumbnails; am CDN
  * existiert dann eine 1280x720-Variante mit "_720" vor der Endung.
  */

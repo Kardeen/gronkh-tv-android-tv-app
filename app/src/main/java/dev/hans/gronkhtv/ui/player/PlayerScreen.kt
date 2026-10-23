@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +62,6 @@ import androidx.tv.material3.Text
 import dev.hans.gronkhtv.data.AuthStore
 import dev.hans.gronkhtv.data.ProgressEntry
 import dev.hans.gronkhtv.data.ProgressStore
-import dev.hans.gronkhtv.data.SettingsStore
 import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.Chapter
 import dev.hans.gronkhtv.data.model.Video
@@ -115,21 +113,17 @@ private const val TAP_COALESCE_MS = 180L
  *  - Hoch/Runter: Bedienelemente einblenden
  *  - Kapitelliste als Overlay (nur dort kann man Kapitel ansteuern)
  *  - Fortschritt wird alle 5 Sekunden gespeichert und beim Verlassen
- *  - Sprite-Vorschau beim Spulen kann in den Einstellungen abgestellt werden
  */
 @Composable
 fun PlayerScreen(
     uuid: String,
     startMs: Long,
     progressStore: ProgressStore,
-    settingsStore: SettingsStore,
     authStore: AuthStore,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Spul-Vorschau kann in den Einstellungen abgestellt werden (live wirksam)
-    val scrubPreviewEnabled by settingsStore.scrubPreview.collectAsState(initial = true)
 
     var video by remember { mutableStateOf<Video?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -143,8 +137,8 @@ fun PlayerScreen(
 
     // --- Spulen (Taste halten) ---
     // scrubDir: 0 = aus, +1 vor / -1 zurueck. Halten spuelt beschleunigt mit
-    // Live-Vorschau (Sprite-Bild aus der *_preview.vtt, inkl. Fortschritts-
-    // balken im Overlay); Loslassen springt zur Zielposition. Ein kurzer Tap
+    // Live-Anzeige (Zielzeit, Kapitelname und Fortschrittsbalken im Overlay);
+    // Loslassen springt zur Zielposition. Ein kurzer Tap
     // spult +/-10 s (schnelle Taps in dieselbe Richtung werden gebuendelt).
     // Es gibt nur EINE Spul-Anzeige (das Overlay) - ein zusaetzlicher Chip
     // flackerte bei mehrfachem Tippen (UP setzte ihn, der naechste DOWN riss
@@ -157,7 +151,6 @@ fun PlayerScreen(
     // UP-DOWN-Nachhall/Phantom-UP rechnen mit demselben Anker und derselben
     // Haltezeit weiter - sonst springt die Zielzeit auf den Playhead zurueck.
     var scrubAnchorMs by remember { mutableStateOf(0L) }
-    var spriteCues by remember { mutableStateOf<List<SpriteCue>>(emptyList()) }
     // Overlay nur ab 400 ms Halten zeigen (kurze Taps flackern sonst die Karte)
     var scrubOverlayLive by remember { mutableStateOf(false) }
     // Zeitpunkt des ersten NOTIERTEN DOWN bei sichtbarer Steuerleiste: dort
@@ -827,25 +820,6 @@ fun PlayerScreen(
         }
     }
 
-    // --- Sprite-Preview-Index einmalig pro Video laden ---
-    // Ist die Vorschau in den Einstellungen abgestellt, entfaellt auch der
-    // Download (mehrere MB pro Video); der Spul-Overlay bleibt ohne Bild.
-    LaunchedEffect(video?.id, scrubPreviewEnabled) {
-        val v = video ?: return@LaunchedEffect
-        if (!scrubPreviewEnabled) {
-            spriteCues = emptyList()
-            return@LaunchedEffect
-        }
-        val vtt = v.urls.vtt
-        if (vtt.isNullOrEmpty()) return@LaunchedEffect
-        runCatching {
-            spriteCues = SpritePreviewIndex.load(vtt)
-            // Sheet vorab in den Cache laden, damit kurze Spuelfenster das
-            // Bild nicht jedes Mal neu (und erfolglos) laden muessen.
-            if (spriteCues.isNotEmpty()) preloadSpriteSheet(context, spriteCues)
-        }
-    }
-
     // --- Fortschritt alle 5 s speichern ---
     LaunchedEffect(player, video?.id) {
         while (true) {
@@ -958,8 +932,8 @@ fun PlayerScreen(
                         SimpleSpinner(modifier = Modifier.align(Alignment.Center))
                     }
 
-                    // Spul-Vorschau (Taste halten) - die einzige Spul-Anzeige;
-                    // bei abgestellter Einstellung ohne Bildzelle
+                    // Spul-Anzeige (Taste halten) - ohne Bildzelle, nur
+                    // Zielzeit, Kapitelname und Fortschrittsbalken
                     if (scrubOverlayLive) {
                         ScrubOverlay(
                             targetMs = scrubTargetMs,
@@ -973,7 +947,6 @@ fun PlayerScreen(
                             positionMs = player.currentPosition,
                             durationMs = currentDurationMs(),
                             chapters = v.chapters,
-                            cues = if (scrubPreviewEnabled) spriteCues else emptyList(),
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
                         )
                     }

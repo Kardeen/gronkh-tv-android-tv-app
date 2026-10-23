@@ -10,7 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
 import dev.hans.gronkhtv.data.AuthStore
 import dev.hans.gronkhtv.data.ProgressStore
-import dev.hans.gronkhtv.data.SettingsStore
 import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.nav.NavState
 import dev.hans.gronkhtv.nav.BrowseRoute
@@ -48,7 +47,6 @@ fun AppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val progressStore = remember { ProgressStore(context) }
-    val settingsStore = remember { SettingsStore(context) }
     val authStore = remember { AuthStore(context) }
 
     // Der Nav-Host komponiert immer nur den aktuellen Screen. Damit die
@@ -114,8 +112,11 @@ fun AppRoot() {
                 onOpenSearch = { nav.push(SearchRoute) },
                 onOpenCategories = { nav.push(CategoriesRoute) },
                 onOpenHistory = { nav.push(HistoryRoute) },
-                onOpenSettings = { nav.push(SettingsRoute) },
-                onOpenLogin = { nav.push(LoginRoute) },
+                // Der Konto-Button in der Leiste: ausgeloggt Anmelde-Screen,
+                // eingeloggt die Konto-Seite (Abmelden liegt dort).
+                onOpenAccount = {
+                    if (authStore.account != null) nav.push(SettingsRoute) else nav.push(LoginRoute)
+                },
                 onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
                 onPlayVideo = { uuid, episode, startMs -> nav.push(PlayerRoute(uuid, episode, startMs)) },
                 progressStore = progressStore,
@@ -168,13 +169,11 @@ fun AppRoot() {
                 uuid = route.uuid,
                 startMs = route.startMs,
                 progressStore = progressStore,
-                settingsStore = settingsStore,
                 authStore = authStore,
                 onExit = { nav.pop() },
             )
 
             is SettingsRoute -> SettingsScreen(
-                settingsStore = settingsStore,
                 authStore = authStore,
                 onOpenLogin = { nav.push(LoginRoute) },
             )
