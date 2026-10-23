@@ -1,6 +1,6 @@
 # TODO / Übergabe — Videothek
 
-Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
+Stand: 23.10.2026 (Suchraster gepusht und Fire TV aktualisiert)
 
 ## Aktueller Git-Stand
 
@@ -26,6 +26,8 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `83cd228` — TODO: Darkmode-Fix dokumentiert
 - `ee0a7b7` — Kategorien: Raster erst mit fertiger Liste + Fokus auf oberste Karte
 - `693b014` — Suche: System-Tastatur statt eigenem Keyboard - Feld oben, Ergebnisse unten
+- `074c734` — Suche: Kategorien als scrollbares Raster neben den Video-Treffern
+- Fire TV Stick `192.168.178.65:5555`: APK-Update installiert (nur Update, kein Hardware-Testlauf)
 - `8c7703c` — Suche/IME: Tastatur schliesst beim Verlassen des Feldes, adjustResize im Manifest
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
