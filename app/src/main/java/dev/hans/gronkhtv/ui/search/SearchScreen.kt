@@ -5,13 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -21,10 +22,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -65,6 +72,8 @@ fun SearchScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var categories by remember { mutableStateOf(CategoryCache.entries) }
+    var videoCount by remember(query) { mutableStateOf(0) }
+    var videoLoaded by remember(query) { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
     // Fokus-Anker fuer DOWN aus dem Suchfeld: erste Kategorie-Kachel wenn
     // Treffer vorhanden, sonst erste sichtbare Karte im Ergebnis-Raster
@@ -87,14 +96,11 @@ fun SearchScreen(
         else categories
             .orEmpty()
             .filter { it.title.contains(q, ignoreCase = true) }
-            .take(5)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Feld oben in voller Breite, Ergebnisse darunter: so pendelt der
-        // Fokus geometrisch natuerlich zwischen Suchfeld und Treffern -
-        // ein zweispaltiges Layout bricht die Fokus-Suchreihenfolge (Karten
-        // stehen neben dem Feld und gelten nicht als "unterhalb").
+        // Das Feld bleibt oben; darunter teilen sich Kategorien und Videos
+        // den Platz, sobald beide Ergebnisarten vorhanden sind.
         Column(modifier = Modifier.fillMaxSize().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = "Suche",
@@ -133,46 +139,63 @@ fun SearchScreen(
                     },
                 )
             }
-            CategoryRow(
-                matches = matches,
-                onOpenCategory = onOpenCategory,
-                loading = query.trim().isNotEmpty() && CategoryCache.entries == null,
-                firstCardFocus = categoryFocus,
-            )
-            PaginatedVideoGrid(
-                loaderKey = query.trim(),
-                loader = { page -> GronkhApi.search(query = query.trim(), page = page) },
-                onVideoClick = onOpenVideo,
-                columns = 2,
-                focusRequester = resultsFocus,
-                modifier = Modifier.weight(1f),
-            )
+            val hasCategories = matches.isNotEmpty()
+            val hasVideos = videoCount > 0
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (hasCategories) {
+                    CategoryList(
+                        matches = matches,
+                        onOpenCategory = onOpenCategory,
+                        loading = query.trim().isNotEmpty() && CategoryCache.entries == null,
+                        columns = if (hasVideos) 2 else 6,
+                        firstCardFocus = categoryFocus,
+                        modifier = Modifier.weight(if (hasVideos) 0.38f else 1f),
+                    )
+                }
+                if (hasVideos || !hasCategories || !videoLoaded) {
+                    PaginatedVideoGrid(
+                        loaderKey = query.trim(),
+                        loader = { page -> GronkhApi.search(query = query.trim(), page = page) },
+                        onVideoClick = onOpenVideo,
+                        columns = if (hasCategories) 1 else 2,
+                        focusRequester = resultsFocus,
+                        onResultsCount = { videoCount = it },
+                        onInitialLoadComplete = { videoLoaded = true },
+                        modifier = Modifier.weight(if (hasCategories && hasVideos) 0.62f else 1f),
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * Passende Kategorien zur aktuellen Suche als Reihe ueber dem Video-Grid:
+ * Passende Kategorien zur aktuellen Suche als Raster, wie auf der Kategorien-Seite:
  * Auswahl fuehrt auf die Kategorie-Seite mit allen VODs dieser Kategorie.
  */
 @Composable
-private fun CategoryRow(
+private fun CategoryList(
     matches: List<AggCategory>,
     onOpenCategory: (slug: String, title: String) -> Unit,
     loading: Boolean,
+    columns: Int,
     firstCardFocus: FocusRequester? = null,
+    modifier: Modifier = Modifier,
 ) {
     if (matches.isEmpty() && !loading) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = if (loading) "Sammle Kategorien …" else "Passende Kategorien",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 24.dp),
         )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp),
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize(),
         ) {
             itemsIndexed(matches, key = { index, category ->
                 "${category.slug}-$index"
@@ -181,7 +204,7 @@ private fun CategoryRow(
                     onClick = { onOpenCategory(category.slug, category.title) },
                     scale = CardDefaults.scale(focusedScale = 1.06f),
                     modifier = Modifier
-                        .width(80.dp)
+                        .fillMaxWidth()
                         .then(
                             if (index == 0 && firstCardFocus != null) {
                                 Modifier.focusRequester(firstCardFocus)
@@ -203,7 +226,7 @@ private fun CategoryRow(
                                     model = url,
                                     contentDescription = category.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }
@@ -213,14 +236,14 @@ private fun CategoryRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
                         )
                         Text(
                             text = "${category.videoCount} Videos",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                         )
                     }
                 }

@@ -47,6 +47,8 @@ fun PaginatedVideoGrid(
     // sichtbare Karte gehaengt, damit RIGHT aus den Filtern immer in der
     // Liste landet (auch wenn schon nach unten gescrollt wurde).
     focusRequester: FocusRequester? = null,
+    onResultsCount: (Int) -> Unit = {},
+    onInitialLoadComplete: () -> Unit = {},
     // Meldet, sobald die erste Seite im Raster liegt; die Filterleiste
     // aktiviert ihren RIGHT-Fokus erst dann.
     onReady: (Boolean) -> Unit = {},
@@ -84,6 +86,10 @@ fun PaginatedVideoGrid(
 
     val gridState = rememberLazyGridState()
     val firstVisibleIndex = gridState.firstVisibleItemIndex
+    LaunchedEffect(total) { onResultsCount(total) }
+    LaunchedEffect(page, loading) {
+        if (page > 0 && !loading) onInitialLoadComplete()
+    }
     LaunchedEffect(videos.isNotEmpty()) {
         onReady(videos.isNotEmpty())
     }
