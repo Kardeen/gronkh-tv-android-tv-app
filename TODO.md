@@ -14,6 +14,7 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `24e9465` — Verlauf-Reiter: History-Screen mit Fortsetzen-Kacheln
 - `1fd92db` — Player: Wiedergabegeschwindigkeit zyklisch in der Steuerleiste
 - `0b70a11` — Kategorie-Badge auf VideoCards und Verlauf-Kacheln
+- `23ff2e6` — Vorschaubild beim Spulen entfernt, Einstellungen zum Konto-Button vereinfacht
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
@@ -50,6 +51,9 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
 - [x] Wiedergabegeschwindigkeit im Player: zyklischer Button `Geschwindigkeit: 1x/1.25x/1.5x/2x` in der Steuerleiste (Index 5, `Beenden` rückt auf Index 6), gilt für die laufende Wiedergabe; in `applyQuality` wird die Geschwindigkeit nach der Re-Preparation erneut gesetzt.
 - [x] Geschwindigkeit verifiziert: Tempo ~1,5× am Zeit-Label gemessen (25 s Videoposition in ~16 s real); nach Qualitätswechsel 360p→720p blieb `Geschwindigkeit: 1.5x` aktiv und die Position lief weiter.
 - [x] Kategorie-Badge auf VideoCards und Verlauf-Kacheln (Pill oben links im Thumbnail, `chapters[0].category.title`; Listen-Endpunkte discovery/search/categoryVideos/watchedHistory liefern chapters inkl. category — Live-Check bestätigt).
+- [x] Sprite-Vorschau beim Spulen komplett entfernt: `SettingsStore` gelöscht, `fetchText`/VTT-Laden/Sprite-Zellen raus (`ScrubPreview.kt` → `ScrubOverlay.kt`, nur noch Zielzeit + Kapitel + Balken). Spul-Overlay live am AVD verifiziert (Halten via `input keyevent --duration 2500 21`: Overlay mit `◀/5:57:41` + `Kapitel: …`, keine Bildzelle).
+- [x] Reiter `Einstellungen` entfernt; der Konto-Button in der Leiste („Anmelden"/Username) öffnet nun die umgetaufte Konto-Seite (`SettingsRoute`/`SettingsScreen` unbenannt aus Nav-Kompatibilität mit bereits geretteten App-Zuständen; SerialName bleibt `settings`).
+- [x] Username im Leisten-Button und auf der Konto-Seite mit `shortName()` nach 10 Zeichen abgeschnitten (`...`); `maxLines=1` + Ellipsis als Fallback gegen UI-Umbruch.
 
 ## Offen
 
@@ -58,7 +62,7 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
   - [ ] Die Buttons sind nach dem Logout wieder gesperrt.
   - [ ] Verlauf-Reiter zeigt nach dem Logout den Anmelde-Hinweis statt der Liste.
 - [ ] Fokus-Restauration nach Rückkehr aus dem Player: im Verlauf landet der Fokus auf der ersten Karte statt auf der geöffneten (Videothek gleiches Verhalten prüfen — evtl. generell lösen).
-- [ ] Optional: Wiedergabegeschwindigkeit als Einstellung persistieren (aktuell pro Player-Start zurück auf 1x).
+- [ ] Optional: Wiedergabegeschwindigkeit als App-Einstellung persistieren (aktuell pro Player-Start zurück auf 1x; DataStore-Anschluss dafür wieder nötig, seit `SettingsStore` gelöscht ist).
 - [ ] Optional: Verhalten auf echter TV-Hardware / zweitem Emulator gegenprüfen.
 
 ## Nächster Schritt auf dem anderen Rechner
