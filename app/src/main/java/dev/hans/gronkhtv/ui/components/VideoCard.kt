@@ -69,6 +69,23 @@ fun VideoCard(
                     },
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 )
+                // Kategorie-Pill oben links (wie die Web-App); die Listen-
+                // Endpunkte liefern chapters inkl. category mit.
+                val categoryTitle = video.chapters.firstOrNull()?.category?.title
+                if (categoryTitle != null) {
+                    Text(
+                        text = categoryTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
                 if (video.meta.duration > 0) {
                     Text(
                         text = formatDuration(video.meta.duration),

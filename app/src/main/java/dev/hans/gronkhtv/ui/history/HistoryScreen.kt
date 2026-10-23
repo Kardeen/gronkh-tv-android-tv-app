@@ -267,6 +267,22 @@ private fun WatchedCard(
                         }
                     },
                 )
+                // Kategorie-Pill oben links, gleicher Stil wie in VideoCard.
+                val categoryTitle = entry.video.chapters.firstOrNull()?.category?.title
+                if (categoryTitle != null) {
+                    Text(
+                        text = categoryTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
                 val duration = entry.video.meta.duration
                 val fraction = if (duration > 0)
                     (entry.offsetEnd.toFloat() / duration).coerceIn(0f, 1f)
