@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +38,7 @@ import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.Video
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -70,8 +73,11 @@ object CategoryAggregator {
         mutex.withLock {
             // Bereits vorhandene Auslesung nicht fortsetzen, sonst wuerden die
             // Videokennungen durch erneutes Durchsuchen doppelt zaehlen.
+            // Prozent 100 auch fuer einen unvollstaendigen Cache (nach einem
+            // Fehler): er wird nicht weiter gesammelt, fuer den Screen ist
+            // die Liste damit final.
             CategoryCache.entries?.let { existing ->
-                onProgress(existing, if (CategoryCache.complete) 100 else 0)
+                onProgress(existing, 100)
                 return
             }
             val collected = LinkedHashMap<String, AggCategory>()
@@ -97,9 +103,14 @@ object CategoryAggregator {
                     CategoryCache.complete = true
                 }
             } catch (e: Exception) {
-                // Bei Fehlern zeigen wir, was bisher gesammelt wurde
+                // Bei Fehlern zeigen wir, was bisher gesammelt wurde; als
+                // Prozent 100 gemeldet, damit das Raster samt Fokus erscheint,
+                // statt ewig den Ladehinweis zu zeigen (ein unvollstaendiger
+                // Cache wird anschliessend nicht weiter gesammelt).
                 if (collected.isNotEmpty()) {
-                    CategoryCache.entries = collected.values.sortedByDescending { it.videoCount }
+                    val partial = collected.values.sortedByDescending { it.videoCount }
+                    CategoryCache.entries = partial
+                    onProgress(partial, 100)
                 }
             }
         }
@@ -131,12 +142,26 @@ fun CategoriesScreen(
 ) {
     var categories by remember { mutableStateOf(CategoryCache.entries) }
     var progress by remember { mutableStateOf(if (CategoryCache.complete) 100 else 0) }
+    // Fokus-Ziel fuer die oberste Karte: erst anzapfen, wenn die Sammlung
+    // fertig ist (siehe LaunchedEffect unten).
+    val firstCardFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         CategoryAggregator.collect { entries, percent ->
-            categories = entries
             progress = percent
+            // Das Raster erst mit der FERTIGEN Liste komponieren: waehrend
+            // des Sammelns wird stueckweise re-sortiert, ein frueher Fokus
+            // auf der Teilliste wuerde mit seiner Karte nach unten wandern
+            // und das Raster dabei mitten in die Liste scrollen. Mit der
+            // fertigen Liste landet der Fokus verlaesslich oben.
+            if (percent >= 100) categories = entries
         }
+        // Das spaetere Aufbauen des Rasters triggert den Auto-Fokus nicht
+        // mehr, daher gezielt auf die oberste Karte legen; das kurze delay
+        // gibt der Komposition der fertigen Liste Zeit. Ohne Karten (leere
+        // Liste) gibt es nichts anzuzapfen.
+        delay(100)
+        if (categories?.isNotEmpty() == true) firstCardFocus.requestFocus()
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 24.dp)) {
@@ -165,10 +190,14 @@ fun CategoriesScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(list, key = { it.slug }) { category ->
+                itemsIndexed(list, key = { _, category -> category.slug }) { index, category ->
                     Card(
                         onClick = { onOpenCategory(category.slug, category.title) },
                         scale = CardDefaults.scale(focusedScale = 1.06f),
+                        // Oberste Karte als Fokus-Anker: das Raster erscheint erst
+                        // mit der fertigen Liste (siehe LaunchedEffect), daher
+                        // gezielt anzapfen statt auf Auto-Fokus zu hoffen.
+                        modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
                     ) {
                         Column {
                             Box(
