@@ -53,6 +53,8 @@ app/src/main/java/dev/hans/gronkhtv/
   BACK schließt es. Das 42-dp-On-Screen-Keyboard bleibt nur als Login-Fallback (Schalter).
   UP/DOWN darf vom Feld nicht geschluckt werden (sonst kein Weg in die Ergebnisse) —
   das Suchlayout hält Feld oben und Ergebnisse unterhalb, damit die Fokus-Suche pendelt.
+  DOWN aus dem Feld schließt das IME (sonst bleibt die Tastatur offen und überdeckt die
+  Ergebnisse — Fire TV: Titel unten unlesbar); das Fenster nutzt `adjustResize`.
 
 ## Bauen
 
