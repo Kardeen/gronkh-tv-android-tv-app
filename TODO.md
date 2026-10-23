@@ -23,6 +23,8 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `8946d8c` — Home: Fokus nach Rueckkehr auf den Ursprungs-Reiter statt Alle Streams
 - `fd63995` — TODO: Reiter-Restauration dokumentiert
 - `aee3b38` — Theme: immer dunkel - TV-Systeme melden oft hell (Light-Fallback entfernt)
+- `83cd228` — TODO: Darkmode-Fix dokumentiert
+- `ee0a7b7` — Kategorien: Raster erst mit fertiger Liste + Fokus auf oberste Karte
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
@@ -70,6 +72,8 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
 - [x] Reiter-Restauration auf Home (23.10.2026, Funktionstest-Befund): `NavState` merkt die beim `pop()` entfernte Route (`lastPopped`), `AppRoot` mappt sie auf `HomeFocusTab` und `HomeScreen` legt nach BACK den Fokus auf den Ursprungs-Reiter (BACK aus Videothek => Videothek-Pill usw.; aus Suche => Suche-Pill, aus dem Verlauf => Verlauf-Pill, aus der Anmeldung => Username-Pill). Rueckkehr aus Detail/Player bzw. App-Start belaesst es beim Standard-Fokus erster Button. Live am AVD verifiziert: BACK aus Videothek/Kategorien/Verlauf landet jeweils auf der richtigen Pill; Nebenbonus: der Fokus sitzt schon, waehrend der Home-Inhalt noch laedt, frueher gingen RIGHT-Tasten im "Lade"-Zustand verloren.
 
 - [x] Darkmode hart verankert (23.10.2026, Nutzer-Meldung "einige Seiten hell auf dem TV"): `GronkhTheme` schaltete per `isSystemInDarkTheme()` auf `lightColorScheme` um - TV-Systeme, die "hell" melden, liessen damit fast alle Screens hell zeichnen (nur Player/Overlays blieben dunkel, daher der partielle Eindruck). Jetzt wird das Dark-Schema immer gesetzt. Verifiziert am AVD mit `adb shell cmd uimode night no` (System hell): Home, Videothek (Filter + geladenes Raster), Suche-Keyboard, Kategorien, Detail/Player bleiben dunkel. Die `Color.White`-Stellen in Player/ScrubOverlay/VideoCard/History sind bewusste Text-/Balken-Farben auf dunklem Grund.
+
+- [x] Kategorien-Raster beim Kaltaufruf stabil (23.10.2026, Nutzer-Meldung "oeffnet mitten in der Liste"): Waehrend des Sammelns griff der Auto-Fokus auf die erste Karte der Teilliste; weil die Liste pro Chunk neu sortiert wird (`sortedByDescending videoCount`), wanderte die fokussierte Karte mit und das LazyGrid scrollte hinterher - am Ende stand das Raster mitten in der Liste. Jetzt komponiert das Raster erst mit der fertigen Liste (`categories` wird erst bei Prozent 100 gesetzt), der Aggregator meldet die Teilliste nach Fehlern ebenfalls als 100 (final, wird nicht weiter gesammelt) und ein `FocusRequester` auf der obersten Karte legt den Fokus gezielt (das spaete Aufbauen des Rasters triggert den Auto-Fokus nicht mehr). Live am AVD verifiziert: Kaltaufruf nach `install -r` zeigt das fertige Raster oben mit Fokus auf "Just Chatting"; Warm-Re-Entry (BACK => Kategorien-Pill, OK) oeffnet sofort mit Fokus oben.
 
 ## Offen
 
