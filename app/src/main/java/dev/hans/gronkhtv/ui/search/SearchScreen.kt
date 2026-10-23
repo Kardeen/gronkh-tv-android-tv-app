@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,6 +46,7 @@ import dev.hans.gronkhtv.ui.categories.CategoryAggregator
 import dev.hans.gronkhtv.ui.categories.CategoryCache
 import dev.hans.gronkhtv.ui.components.PaginatedVideoGrid
 import dev.hans.gronkhtv.ui.components.SystemField
+import dev.hans.gronkhtv.ui.components.hideIme
 
 private const val MAX_SEARCH_LEN = 100
 
@@ -68,6 +71,8 @@ fun SearchScreen(
     // (PaginatedVideoGrid haengt den Requester an die oberste Karte).
     val categoryFocus = remember { FocusRequester() }
     val resultsFocus = remember { FocusRequester() }
+    val view = LocalView.current
+    val keyboardManager = LocalSoftwareKeyboardController.current
 
     // Teilt sich mit dem Kategorien-Screen dieselbe Auslesung (Mutex + Cache)
     LaunchedEffect(Unit) {
@@ -117,6 +122,12 @@ fun SearchScreen(
                     // schafft der Fokus-Suchlauf allein (Karten liegen
                     // jetzt komplett unterhalb des Feldes).
                     onNavNext = {
+                        // Erst das IME schlieﻑen: bleibt es beim RUNTER aus dem
+                        // Feld offen, ueberdeckt/schraenkt es die Ergebnis-Flaeche
+                        // ein (Fire TV: Titel der unteren Karten nicht lesbar).
+                        // UP zurueck ins Feld oeffnet die Tast sofort wieder
+                        // (showIme bei Fokus-Gewinn siehe SystemField).
+                        hideIme(view, keyboardManager)
                         val aimed = if (matches.isNotEmpty()) categoryFocus else resultsFocus
                         runCatching { aimed.requestFocus() }
                     },
