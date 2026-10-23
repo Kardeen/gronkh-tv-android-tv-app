@@ -16,6 +16,7 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `0b70a11` — Kategorie-Badge auf VideoCards und Verlauf-Kacheln
 - `23ff2e6` — Vorschaubild beim Spulen entfernt, Einstellungen zum Konto-Button vereinfacht
 - `a91d24a` — Verlauf als Option im Konto-Menue: Leisten-Reiter entfernt, Abmelden ins Menue
+- `c0a031d` — Konto-Overlay statt Inline-Menue: Verlauf wieder in der Leiste (nur eingeloggt)
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
@@ -55,7 +56,9 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
 - [x] Sprite-Vorschau beim Spulen komplett entfernt: `SettingsStore` gelöscht, `fetchText`/VTT-Laden/Sprite-Zellen raus (`ScrubPreview.kt` → `ScrubOverlay.kt`, nur noch Zielzeit + Kapitel + Balken). Spul-Overlay live am AVD verifiziert (Halten via `input keyevent --duration 2500 21`: Overlay mit `◀/5:57:41` + `Kapitel: …`, keine Bildzelle).
 - [x] Reiter `Einstellungen` entfernt; der Konto-Button in der Leiste („Anmelden"/Username) öffnet nun die umgetaufte Konto-Seite (`SettingsRoute`/`SettingsScreen` unbenannt aus Nav-Kompatibilität mit bereits geretteten App-Zuständen; SerialName bleibt `settings`).
 - [x] Username im Leisten-Button und auf der Konto-Seite mit `shortName()` nach 10 Zeichen abgeschnitten (`...`); `maxLines=1` + Ellipsis als Fallback gegen UI-Umbruch.
-- [x] Verlauf als Option im Konto-Menue: Die Reiter `Verlauf` und die Konto-Seite entfallen; der Username-Button oeffnet eingeloggt ein Inline-Menue unter der Leiste mit `Verlauf` und `Abmelden` (Logout wie zuvor im `GronkhApi.logout()` + `authStore.clearAuth()`), ausgeloggt öffnet der Button direkt die Anmeldung. Fokus wandert beim Oeffnen auf `Verlauf`, BACK schliesst das Menue nicht die App (BackHandler in HomeScreen); live am AVD verifiziert (Oeffnen, BACK, Verlauf-Eintrag mit 10 Videos, Rueckkehr).
+- [x] Verlauf als Option im Konto-Bereich (Endstand nach Design-Iteration): Der Leisten-Reiter `Verlauf` ist wieder in der Reihe, erscheint aber nur angemeldet; der Username-Button oeffnet ein kleines Overlay (Scrim + Panel mit Titel `Konto`, Username, Buttons `Abmelden`/`Zurueck`). Fokus oeffnet auf `Zurueck` (sichere Aktion, versehentliches OK meldet nicht ab), Pfeile bleiben im Panel abgefangen (`onPreviewKeyEvent`), BACK schliesst das Overlay nicht die App. Logout wie zuvor (`GronkhApi.logout()` + `authStore.clearAuth()`), bei Fehler bleibt das Overlay offen mit Hinweis.
+  - Live am AVD verifiziert: Leiste mit Verlauf-Reiter, Verlauf-Eintrag wiederholt `10 Videos`; Overlay Oeffnen, DOWN zum Abmelden, UP zurueck, `Zurueck`/BACK schliessen mit Fokus auf Username.
+  - Fruehere Iteration (Inline-Menue) war `a91d24a`; ersetzt durch `c0a031d`.
   - `SettingsRoute` (SerialName `settings`) bleibt als tote Route registriert: breits gerettete App-Zustaende aelterer Versionen serialisieren sie noch; beim Restaurieren wird sofort wieder `pop()` ausgefuehrt (`AppRoot`).
 
 ## Offen
