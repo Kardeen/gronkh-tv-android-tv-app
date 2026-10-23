@@ -17,6 +17,9 @@ Stand: 22.10.2026 (Login-Tests auf dem Windows-Rechner nachgezogen)
 - `23ff2e6` — Vorschaubild beim Spulen entfernt, Einstellungen zum Konto-Button vereinfacht
 - `a91d24a` — Verlauf als Option im Konto-Menue: Leisten-Reiter entfernt, Abmelden ins Menue
 - `c0a031d` — Konto-Overlay statt Inline-Menue: Verlauf wieder in der Leiste (nur eingeloggt)
+- `6f29a60` — TODO: Konto-Overlay Endstand dokumentiert
+- `ade58a7` — Konto-Overlay: Umlauf-Fokus, jeder Pfeil schaltet zwischen Abmelden und Zurueck
+- `2a0f36b` — TODO: Umlauf-Fokus im Konto-Overlay
 - Arbeitsbaum sauber; Build erfolgreich.
 - **Push-Status:** Die Übergabe-Commits sind auf `origin/main` und wurden per Pull von beiden Rechnern übernommen.
 
@@ -60,6 +63,8 @@ Die App lief dort mit bestehender Session (Chip „Kardeen"), weshalb der Anmeld
   - Live am AVD verifiziert: Leiste mit Verlauf-Reiter, Verlauf-Eintrag wiederholt `10 Videos`; Overlay Oeffnen, Fokuswechsel umlaufend (jeder Pfeil — auch links/rechts und gegen die visuelle Richtung — schaltet zwischen Abmelden und Zurueck), `Zurueck`/BACK schliessen mit Fokus auf Username.
   - Fruehere Iteration (Inline-Menue) war `a91d24a`; ersetzt durch `c0a031d`.
   - `SettingsRoute` (SerialName `settings`) bleibt als tote Route registriert: breits gerettete App-Zustaende aelterer Versionen serialisieren sie noch; beim Restaurieren wird sofort wieder `pop()` ausgefuehrt (`AppRoot`).
+
+- [x] Reiter-Restauration auf Home (23.10.2026, Funktionstest-Befund): `NavState` merkt die beim `pop()` entfernte Route (`lastPopped`), `AppRoot` mappt sie auf `HomeFocusTab` und `HomeScreen` legt nach BACK den Fokus auf den Ursprungs-Reiter (BACK aus Videothek => Videothek-Pill usw.; aus Suche => Suche-Pill, aus dem Verlauf => Verlauf-Pill, aus der Anmeldung => Username-Pill). Rueckkehr aus Detail/Player bzw. App-Start belaesst es beim Standard-Fokus erster Button. Live am AVD verifiziert: BACK aus Videothek/Kategorien/Verlauf landet jeweils auf der richtigen Pill; Nebenbonus: der Fokus sitzt schon, waehrend der Home-Inhalt noch laedt, frueher gingen RIGHT-Tasten im "Lade"-Zustand verloren.
 
 ## Offen
 
