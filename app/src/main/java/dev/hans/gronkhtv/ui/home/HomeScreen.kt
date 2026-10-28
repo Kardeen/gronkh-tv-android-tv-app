@@ -435,6 +435,7 @@ private fun ResumeRow(
                     thumbnail = entry.thumbnail,
                     positionSec = entry.positionSec,
                     durationSec = entry.durationSec,
+                    categoryTitles = entry.categoryTitles,
                     onClick = { onPlay(entry.uuid, entry.episode, entry.positionSec * 1000) },
                     modifier = Modifier.width(250.dp),
                     focusRequester = if (entry.uuid == focusUuid) resumeFocus else null,

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -44,9 +45,16 @@ fun WatchedVideoCard(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     lastWatched: String? = null,
-    categoryTitle: String? = null,
+    categoryTitles: List<String> = emptyList(),
 ) {
-    Card(onClick = onClick, modifier = modifier.then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier), scale = CardDefaults.scale(focusedScale = 1.06f)) {
+    var focused by remember(title) { mutableStateOf(false) }
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { focused = it.isFocused },
+        scale = CardDefaults.scale(focusedScale = 1.06f),
+    ) {
         Column {
             var thumbnailUrl by remember(thumbnail) { mutableStateOf(bigThumbnailUrl(thumbnail)) }
             Box(
@@ -63,17 +71,10 @@ fun WatchedVideoCard(
                         if (state is AsyncImagePainter.State.Error && thumbnailUrl != thumbnail) thumbnailUrl = thumbnail
                     },
                 )
-                categoryTitle?.let { category ->
-                    Text(
-                        text = category,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                if (categoryTitles.isNotEmpty()) {
+                    Box(Modifier.align(Alignment.TopStart).padding(6.dp)) {
+                        CategoryBadges(categories = categoryTitles, focused = focused)
+                    }
                 }
                 val fraction = if (durationSec > 0) (positionSec.toFloat() / durationSec).coerceIn(0f, 1f) else 0f
                 Box(

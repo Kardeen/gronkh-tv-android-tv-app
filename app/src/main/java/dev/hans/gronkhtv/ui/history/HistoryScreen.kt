@@ -46,6 +46,7 @@ import dev.hans.gronkhtv.data.api.GronkhApi
 import dev.hans.gronkhtv.data.model.WatchedEntry
 import dev.hans.gronkhtv.ui.components.ErrorBox
 import dev.hans.gronkhtv.ui.components.WatchedVideoCard
+import dev.hans.gronkhtv.ui.components.categoryTitles
 import dev.hans.gronkhtv.ui.theme.GronkhGreen
 import dev.hans.gronkhtv.util.bigThumbnailUrl
 import dev.hans.gronkhtv.util.formatDate
@@ -213,7 +214,7 @@ fun HistoryScreen(
                         positionSec = entry.offsetEnd,
                         durationSec = entry.video.meta.duration,
                         lastWatched = entry.createdAt,
-                        categoryTitle = entry.video.chapters.firstOrNull()?.category?.title,
+                        categoryTitles = entry.video.categoryTitles(),
                         focusRequester = if (entry.video.id == returnFocusVideoUuid) returnFocus else null,
                         onClick = {
                             onPlay(entry.video.id, entry.video.episode, entry.offsetEnd * 1000)

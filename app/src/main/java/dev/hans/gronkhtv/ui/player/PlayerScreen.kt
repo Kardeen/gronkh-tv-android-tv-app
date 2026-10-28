@@ -56,6 +56,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Button
 import dev.hans.gronkhtv.ui.components.SimpleSpinner
+import dev.hans.gronkhtv.ui.components.categoryTitles
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
@@ -217,6 +218,7 @@ fun PlayerScreen(
                 positionSec = pos,
                 durationSec = if (dur > 0) dur else v.meta.duration,
                 updatedAt = System.currentTimeMillis(),
+                categoryTitles = v.categoryTitles(),
             )
         )
         // Angemeldet: Position parallel ans Backend melden (gleicher Takt wie

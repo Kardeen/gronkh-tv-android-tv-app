@@ -31,6 +31,7 @@ import dev.hans.gronkhtv.ui.categories.CategoryVideosScreen
 import dev.hans.gronkhtv.ui.detail.DetailScreen
 import dev.hans.gronkhtv.ui.home.HomeFocusTab
 import dev.hans.gronkhtv.ui.home.HomeScreen
+import dev.hans.gronkhtv.ui.components.categoryTitles
 import dev.hans.gronkhtv.ui.history.HistoryScreen
 import dev.hans.gronkhtv.ui.login.LoginScreen
 import dev.hans.gronkhtv.ui.player.PlayerScreen
@@ -89,6 +90,7 @@ fun AppRoot() {
                                     positionSec = entry.offsetEnd,
                                     durationSec = entry.video.meta.duration,
                                     updatedAt = watchedCreatedAtMs(entry.createdAt),
+                                    categoryTitles = entry.video.categoryTitles(),
                                 )
                             )
                         }

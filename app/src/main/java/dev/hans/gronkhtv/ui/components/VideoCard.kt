@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -43,9 +44,10 @@ fun VideoCard(
     modifier: Modifier = Modifier,
     progressFraction: Float? = null,
 ) {
+    var focused by remember(video.id) { mutableStateOf(false) }
     Card(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
         scale = CardDefaults.scale(focusedScale = 1.06f),
     ) {
         Column {
@@ -69,22 +71,11 @@ fun VideoCard(
                     },
                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 )
-                // Kategorie-Pill oben links (wie die Web-App); die Listen-
-                // Endpunkte liefern chapters inkl. category mit.
-                val categoryTitle = video.chapters.firstOrNull()?.category?.title
-                if (categoryTitle != null) {
-                    Text(
-                        text = categoryTitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                val categories = video.categoryTitles()
+                if (categories.isNotEmpty()) {
+                    Box(modifier = Modifier.align(Alignment.TopStart).padding(6.dp)) {
+                        CategoryBadges(categories = categories, focused = focused)
+                    }
                 }
                 if (video.meta.duration > 0) {
                     Text(

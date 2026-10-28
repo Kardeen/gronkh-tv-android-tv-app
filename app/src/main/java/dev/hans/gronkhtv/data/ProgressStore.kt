@@ -22,6 +22,7 @@ data class ProgressEntry(
     val positionSec: Long,
     val durationSec: Long,
     val updatedAt: Long,
+    val categoryTitles: List<String> = emptyList(),
 ) {
     val isFinished: Boolean
         get() = durationSec > 0 && positionSec >= durationSec * 95 / 100
