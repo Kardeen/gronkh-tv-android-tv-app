@@ -79,6 +79,7 @@ class NavState(initial: Route) {
     val current: Route get() = stack.last()
 
     fun push(route: Route) {
+        lastPopped = null
         stack = stack + route
     }
 

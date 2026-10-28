@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.hans.gronkhtv.data.model.PagedVideos
 import dev.hans.gronkhtv.data.model.Video
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -48,6 +50,7 @@ fun PaginatedVideoGrid(
     // Liste landet (auch wenn schon nach unten gescrollt wurde).
     focusRequester: FocusRequester? = null,
     focusFirstItemRequester: FocusRequester? = null,
+    focusVideoUuid: String? = null,
     onResultsCount: (Int) -> Unit = {},
     onInitialLoadComplete: () -> Unit = {},
     // Meldet, sobald die erste Seite im Raster liegt; die Filterleiste
@@ -86,6 +89,7 @@ fun PaginatedVideoGrid(
     }
 
     val gridState = rememberLazyGridState()
+    val restoredVideoFocus = remember(focusVideoUuid) { FocusRequester() }
     val firstVisibleIndex = gridState.firstVisibleItemIndex
     LaunchedEffect(total) { onResultsCount(total) }
     LaunchedEffect(page, loading) {
@@ -101,6 +105,26 @@ fun PaginatedVideoGrid(
         gridState.scrollToItem(0)
         kotlinx.coroutines.delay(250) // Debounce, v. a. fuer die Suche
         loadNext()
+    }
+
+    LaunchedEffect(loaderKey, focusVideoUuid) {
+        val targetUuid = focusVideoUuid ?: return@LaunchedEffect
+        // Erst die initiale Seite abwarten. Falls das Video weiter hinten liegt,
+        // werden die Seiten bis zum Treffer geladen, damit der FokusRequester
+        // auch tatsaechlich an der passenden Karte haengt.
+        snapshotFlow { Triple(page, loading, error) }
+            .first { (loadedPage, isLoading, loadError) ->
+                (loadedPage > 0 && !isLoading) || loadError != null
+            }
+        while (videos.none { it.id == targetUuid } && page < lastPage && error == null) {
+            loadNext()
+        }
+        val targetIndex = videos.indexOfFirst { it.id == targetUuid }
+        if (targetIndex >= 0) {
+            gridState.scrollToItem(targetIndex)
+            kotlinx.coroutines.delay(100)
+            restoredVideoFocus.requestFocus()
+        }
     }
 
     val shouldLoadMore by derivedStateOf {
@@ -148,10 +172,9 @@ fun PaginatedVideoGrid(
                         video = video,
                         onClick = { onVideoClick(video) },
                         modifier = when {
-                            index == 0 && focusFirstItemRequester != null ->
-                                Modifier.focusRequester(focusFirstItemRequester)
-                            index == firstVisibleIndex && focusRequester != null ->
-                                Modifier.focusRequester(focusRequester)
+                            video.id == focusVideoUuid -> Modifier.focusRequester(restoredVideoFocus)
+                            index == 0 && focusFirstItemRequester != null -> Modifier.focusRequester(focusFirstItemRequester)
+                            index == firstVisibleIndex && focusRequester != null -> Modifier.focusRequester(focusRequester)
                             else -> Modifier
                         },
                     )

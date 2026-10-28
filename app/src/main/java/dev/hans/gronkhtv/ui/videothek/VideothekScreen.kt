@@ -78,7 +78,11 @@ private val SORT_OPTIONS = listOf(
  * Paare an grill API-Seite (siehe GronkhApi.videothekSearch).
  */
 @Composable
-fun VideothekScreen(loggedIn: Boolean, onOpenVideo: (Video) -> Unit) {
+fun VideothekScreen(
+    loggedIn: Boolean,
+    onOpenVideo: (Video) -> Unit,
+    returnFocusVideoUuid: String? = null,
+) {
     var order by rememberSaveable { mutableStateOf("created_at") }
     var dir by rememberSaveable { mutableStateOf("desc") }
     // "2026-06-14"-Teilstrings; leer = kein Filter. Zeitraum wirkt nur,
@@ -303,6 +307,7 @@ fun VideothekScreen(loggedIn: Boolean, onOpenVideo: (Video) -> Unit) {
                         onVideoClick = onOpenVideo,
                         columns = 2,
                         focusRequester = gridFocusReq,
+                        focusVideoUuid = returnFocusVideoUuid,
                         onReady = { gridReady = it },
                     )
                 }

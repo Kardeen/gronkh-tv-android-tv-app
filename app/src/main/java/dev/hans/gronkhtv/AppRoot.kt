@@ -147,6 +147,7 @@ fun AppRoot() {
                 VideothekScreen(
                     loggedIn = authStore.account != null,
                     onOpenVideo = { video -> nav.push(DetailRoute(video.id, video.episode)) },
+                    returnFocusVideoUuid = (nav.lastPopped as? DetailRoute)?.uuid,
                 )
             }
 
