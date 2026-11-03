@@ -69,6 +69,20 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 
 APK liegt danach in `app\build\outputs\apk\debug\app-debug.apk`.
 
+### rtk (Token-Sparer, optional)
+
+`rtk` ist via winget installiert (`rtk 1.1.0`, `<10 ms` Overhead) und per OpenCode-Plugin
+(`~\.config\opencode\plugins\rtk.ts`) aktiv: Shell-Kommandos werden im Hook zu `rtk <cmd>`
+umgeschrieben, die Ausgabe kommt kompakt in den Kontext. `git status`, `git diff`, `rg`, `ls`,
+`curl`, `gradlew.bat …` greifen automatisch.
+
+- `.\gradlew.bat …` (Punkt-Prefix) wird **nicht** umgeschrieben — für den kompakten Build-Table
+  explizit `rtk gradlew :app:assembleDebug --console=plain --no-daemon` aufrufen (gleiches
+  Ergebnis-APK, weiterhin ohne `2>&1`).
+- Filter verdächtig? `rtk bypass <cmd>` zeigt die Rohausgabe (derselbe Befehl, weiter getrackt).
+- `rtk gain --history` = gesparte Tokens; nativ genutzte Tools (`read`/`grep`/`glob`) laufen
+  nicht durch rtk.
+
 > **Wichtig (Windows/Tooling):** Kein `2>&1` beim Gradle-Aufruf über die Shellpipeline — killt
 > in der verwendeten Ausführungsumgebung das Tool. Auffallende Build-Warnungen
 > (`android.builtInKotlin=false … deprecated`) sind harmloses Rauschen.
