@@ -145,6 +145,26 @@ Rechner mit adb im selben Netz voraus. GitHub-Releases sind schon automatisiert
 - Ob zusaetzlich ein „Release-Seite oeffnen"-Button sinnvoll ist (optional, nicht
   erforderlich).
 
+## Klaerungen aus dem Builder-Check (entschieden)
+
+1. **Ergebnis-Kanal zwischen Receiver und UI:** Ein Singleton-`object UpdateInstallState`
+   in `data/update/` haelt den letzten Install-Status (`MutableStateFlow<InstallResult?>`).
+   Der Manifest-Receiver schreibt hinein, `UpdateController`/Overlay lesen daraus. Kein
+   statischer Controller, kein Context-Leak. (Meine Entscheidung.)
+2. **Abbrechen/BACK:** Vor `commit()` bricht „Abbrechen" (und BACK) den laufenden Download
+   bzw. die Pruefung ab, loescht die Cache-Datei und schliesst das Overlay ohne
+   Fehlermeldung. Nach `commit()` gehoert die Oberflaeche dem System-Installer; unser
+   BACK greift dort nicht. Kommt die App ohne Installation zurueck, zeigt das Overlay
+   „Abgebrochen". (Meine Entscheidung.)
+3. **Overlays sind exklusiv:** Update- und Konto-Overlay koennen nicht gleichzeitig offen
+   sein. Oeffnen des einen schliesst das andere; es ist immer nur ein `BackHandler` aktiv.
+   Fokus kehrt beim Schliessen auf den jeweiligen Ausloeser zurueck (Konto-Button bzw.
+   Update-Icon). (Meine Entscheidung.)
+4. **HTTP:** `UpdateApi` bekommt einen eigenen, kleinen `OkHttpClient` ohne CookieJar und
+   ohne den HTML-Retry aus `GronkhApi` (GitHub liefert JSON-Fehler, keine HTML-Seiten).
+   Timeouts 15/30 s, Header `Accept: application/vnd.github+json` und `User-Agent`.
+   (Meine Entscheidung.)
+
 ## Verifikation
 
 1. Reine Logik: JUnit-Tests fuer Versionsvergleich (kleiner/gleich/groesser, Suffix,
