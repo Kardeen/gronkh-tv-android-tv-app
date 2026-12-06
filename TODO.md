@@ -1,6 +1,6 @@
 # TODO / Übergabe — Videothek
 
-Stand: 06.12.2026 (Sortier-/422-Fix verifiziert)
+Stand: 06.12.2026 (Release-Workflow v1.0.0 verifiziert)
 
 ## Aktueller Git-Stand
 
@@ -38,8 +38,28 @@ Stand: 06.12.2026 (Sortier-/422-Fix verifiziert)
 - `940f3ca` — Bauen: rtk-Token-Sparer dokumentieren
 - `3c37b20` — API: Videos ueber `order` statt `sort` sortieren (Datum + 422)
 - `1b5a4d1` — Kategorien: verschachtelte API-Antwort wieder lesen
+- `72c8e68` — Design: Release-Workflow fuer Tags dokumentieren
+- `ff5824a` — Plan: Release-Workflow fuer Tags
+- `833b2d3` — Build: Version und Release-Signing aus Properties
+- `769a4e4` — CI: Release-Workflow fuer Tags `v*` (erster Run scheiterte an setup-android@v3)
+- `b8c8ca9` — CI: setup-android v4, versionCode-Offset, Signing-Validierung
+- Tag `v1.0.0` → GitHub-Release mit `gronkh-tv-v1.0.0.apk` (Run #2 gruen)
 - Arbeitsbaum sauber; Build erfolgreich.
-- **Push-Status:** alle Commits bis `1b5a4d1` sind auf `origin/main`.
+- **Push-Status:** alle Commits bis `b8c8ca9` sind auf `origin/main`, Tag `v1.0.0` gepusht.
+
+## Erledigt 06.12.2026 (GitHub-Release bei Tag)
+
+- [x] `.github/workflows/release.yml`: Push auf Tag `v*` oder manueller Start baut
+      `:app:assembleRelease` und legt ein GitHub-Release mit APK-Asset an.
+- [x] `versionName` aus Tag (`v1.0.0` → `1.0.0`), `versionCode` = Run-Nummer + 100
+      (monoton, sicher ueber der lokal installierten 1).
+- [x] Signing mit dem lokalen `debug.keystore` aus Secret `ANDROID_KEYSTORE_BASE64`
+      (gleiche Signatur wie Fire-TV-Installation, SHA-256 `2df8d8c9…`).
+- [x] Lokale Builds unveraendert: ohne Properties `1.0.0`/`1` und unsigniertes Release.
+- [x] Fehlerquelle Run #1: `android-actions/setup-android@v3` verlangt das entfernte
+      SDK-Paket `tools` → auf `v4` + `packages: 'platform-tools'` umgestellt.
+- [x] Release `v1.0.0` verifiziert: Asset `gronkh-tv-v1.0.0.apk`, `apksigner`
+      bestaetigt `CN=Android Debug`, `versionCode=102`, `versionName=1.0.0`.
 
 ## Erledigt 06.12.2026 (API-Sortierung, AVD geprueft)
 

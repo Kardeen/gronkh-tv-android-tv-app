@@ -159,6 +159,31 @@ Wichtige Player-Diagnostik-Antworten im Logcat:
 3. Screenshot vor/nach vergleichen (im 960×540-DPR-Kontext).
 4. Erst dann Code ändern — Änderungen immer klein halten und direkt verifizieren.
 
+## Release (GitHub Actions)
+
+`.github/workflows/release.yml` baut bei einem **Tag `v*`** (oder manuell via `workflow_dispatch`)
+ein signiertes Release-APK und legt automatisch ein GitHub-Release mit Asset
+`gronkh-tv-<tag>.apk` an.
+
+```powershell
+git tag -a v1.0.1 -m "Release v1.0.1"
+git push origin v1.0.1
+```
+
+- **Version:** Tag `v1.2.3` → `versionName 1.2.3`; `versionCode` = GitHub-Run-Nummer + 100
+  (monoton, liegt über der lokal installierten `1`). Tags mit `-` (z. B. `v1.3.0-beta1`)
+  werden Pre-Release.
+- **Signing:** derselbe `~/.android/debug.keystore` wie lokal, als Secret
+  `ANDROID_KEYSTORE_BASE64` (Base64, eine Zeile). Optional:
+  `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`
+  (Defaults `android` / `androiddebugkey` / `android`) — dadurch ist das CI-APK
+  signaturgleich zur Fire-TV-Installation, `adb install -r` funktioniert ohne Deinstallieren.
+- **Ohne** die Gradle-Properties `appVersionName`/`appVersionCode`/`releaseKeystoreFile`
+  bleiben lokale Builds unverändert (`1.0.0`/`1`, unsigniertes Release).
+- Keystore/Passwörter **nie** ins Repo oder in den Chat schreiben.
+- `android-actions/setup-android` muss **v4+** mit `packages: 'platform-tools'` sein —
+  v3 verlangt das von Google entfernte Paket `tools` und bricht im CI ab.
+
 ## Git / Commits
 
 Repo: `origin = https://github.com/Kardeen/gronkh-tv-android-tv-app.git`, Branch `main`.
