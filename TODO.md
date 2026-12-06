@@ -37,8 +37,9 @@ Stand: 06.12.2026 (Sortier-/422-Fix verifiziert)
 - `de28ce0` — Videokacheln: Mehr Kategorien zeigen
 - `940f3ca` — Bauen: rtk-Token-Sparer dokumentieren
 - `3c37b20` — API: Videos ueber `order` statt `sort` sortieren (Datum + 422)
+- `1b5a4d1` — Kategorien: verschachtelte API-Antwort wieder lesen
 - Arbeitsbaum sauber; Build erfolgreich.
-- **Push-Status:** alle Commits bis `3c37b20` sind auf `origin/main`.
+- **Push-Status:** alle Commits bis `1b5a4d1` sind auf `origin/main`.
 
 ## Erledigt 06.12.2026 (API-Sortierung, AVD geprueft)
 
@@ -48,6 +49,11 @@ Stand: 06.12.2026 (Sortier-/422-Fix verifiziert)
 - [x] Videothek laedt ohne 422: Default-Order `created_at` → `uploaded`,
       `meta_length` → `duration`, `season` → `episode` (Server lehnt alte Werte ab).
 - [x] Suche mit „mine“ liefert live 6 Videos, kein 422.
+- [x] Kategorien-Seite wieder gefuellt (`/categories/search`: slug/Zaehler unter
+      `meta`, Cover aus `urls.cover`/`game.cover.url` statt `urls.boxarts`).
+- [x] Such-Split: mit Kategorie-Treffern links Kategorien (2 Spalten) und rechts
+      Videos (3 Spalten); DOWN aus dem Feld → erste Kategorie, RIGHT → Video,
+      UP zurueck ins Feld. Ohne Kategorie-Treffer volle Breite (2 Spalten).
 
 ## Erledigt (ohne Login getestet)
 
