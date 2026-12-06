@@ -7,6 +7,13 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Version und Signing fuer CI-Release-Builds kommen als Gradle-Properties.
+// Ohne Properties bleibt es bei den bisherigen Werten und einem
+// unsignierten Release-Build (lokaler Default).
+val appVersionName: String = providers.gradleProperty("appVersionName").orNull ?: "1.0.0"
+val appVersionCode: Int = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
+val releaseKeystoreFile: String? = providers.gradleProperty("releaseKeystoreFile").orNull
+
 android {
     namespace = "dev.hans.gronkhtv"
     compileSdk = 37
@@ -15,12 +22,24 @@ android {
         applicationId = "dev.hans.gronkhtv"
         minSdk = 23
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (releaseKeystoreFile != null) {
+            create("release") {
+                storeFile = file(releaseKeystoreFile)
+                storePassword = providers.gradleProperty("releaseKeystorePassword").get()
+                keyAlias = providers.gradleProperty("releaseKeyAlias").get()
+                keyPassword = providers.gradleProperty("releaseKeyPassword").get()
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (releaseKeystoreFile != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
