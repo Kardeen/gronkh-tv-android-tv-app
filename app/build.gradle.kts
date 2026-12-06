@@ -11,8 +11,11 @@ plugins {
 // Ohne Properties bleibt es bei den bisherigen Werten und einem
 // unsignierten Release-Build (lokaler Default).
 val appVersionName: String = providers.gradleProperty("appVersionName").orNull ?: "1.0.0"
-val appVersionCode: Int = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
-val releaseKeystoreFile: String? = providers.gradleProperty("releaseKeystoreFile").orNull
+// toInt() statt toIntOrNull(): eine kaputte Property soll den Build abbrechen,
+// nicht still auf 1 zurueckfallen (sonst bricht der Update-Pfad).
+val appVersionCode: Int = providers.gradleProperty("appVersionCode").orNull?.toInt() ?: 1
+val releaseKeystoreFile: String? =
+    providers.gradleProperty("releaseKeystoreFile").orNull?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "dev.hans.gronkhtv"
@@ -30,9 +33,12 @@ android {
         if (releaseKeystoreFile != null) {
             create("release") {
                 storeFile = file(releaseKeystoreFile)
-                storePassword = providers.gradleProperty("releaseKeystorePassword").get()
-                keyAlias = providers.gradleProperty("releaseKeyAlias").get()
-                keyPassword = providers.gradleProperty("releaseKeyPassword").get()
+                storePassword = providers.gradleProperty("releaseKeystorePassword").orNull
+                    ?: error("releaseKeystorePassword fehlt (Keystore gesetzt, Passwort nicht).")
+                keyAlias = providers.gradleProperty("releaseKeyAlias").orNull
+                    ?: error("releaseKeyAlias fehlt (Keystore gesetzt, Alias nicht).")
+                keyPassword = providers.gradleProperty("releaseKeyPassword").orNull
+                    ?: error("releaseKeyPassword fehlt (Keystore gesetzt, Key-Passwort nicht).")
             }
         }
     }

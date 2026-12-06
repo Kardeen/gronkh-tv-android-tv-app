@@ -34,7 +34,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Android SDK
-        uses: android-actions/setup-android@v3
+        # v3 installiert das inzwischen entfernte 'tools'-Paket und bricht ab.
+        # v4 mit expliziten Paketen: Plattform/Build-Tools holt AGP bei Bedarf selbst.
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Version aus Tag
         id: version
@@ -43,12 +47,20 @@ jobs:
           set -euo pipefail
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             TAG="${{ inputs.tag }}"
+            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+              echo "::error::Tag muss mit v beginnen und semver-artig sein (z. B. v1.0.0): $TAG"
+              exit 1
+            fi
           else
             TAG="${GITHUB_REF_NAME}"
           fi
           VERSION="${TAG#v}"
+          # versionCode: Run-Nummer + Offset, damit er sicher ueber der lokal
+          # installierten Version (1) liegt und bei jedem Release monoton steigt.
+          CODE=$((GITHUB_RUN_NUMBER + 100))
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
           if [[ "$VERSION" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
@@ -66,6 +78,7 @@ jobs:
             exit 1
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          test -s "$RUNNER_TEMP/release.keystore"
 
       - name: Release bauen
         shell: bash
@@ -78,7 +91,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon \
             -PappVersionName="${{ steps.version.outputs.version }}" \
-            -PappVersionCode="${{ github.run_number }}" \
+            -PappVersionCode="${{ steps.version.outputs.code }}" \
             -PreleaseKeystoreFile="$RUNNER_TEMP/release.keystore" \
             -PreleaseKeystorePassword="$STORE_PASSWORD" \
             -PreleaseKeyAlias="$KEY_ALIAS" \
