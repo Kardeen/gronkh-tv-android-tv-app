@@ -162,14 +162,25 @@ object GronkhApi {
 
     /**
      * Paginierte Volltextsuche; ohne query die Gesamtliste aller Videos.
+     * Feldnamen aus dem aktuellen Web-Bundle: "order" + "dir" - das fruehere
+     * "sort" ignoriert der Server inzwischen (Ergebnis kam dann in
+     * Episode-Reihenfolge statt nach Datum). Gueltige order-Werte, sonst
+     * HTTP 422 "The selected order is invalid.": relevancy, title, episode,
+     * views, duration, uploaded ("uploaded" = Datum/created_at; die alten
+     * Werte created_at, meta_length und season lehnt der Server jetzt ab).
      * Achtung: "query" darf nur mit nicht-leerem String gesendet werden,
      * null/"" fuehrt zu HTTP 422 -> Feld daher komplett weglassen.
      */
-    suspend fun search(query: String?, page: Int, dir: String = "desc"): PagedVideos {
+    suspend fun search(
+        query: String?,
+        page: Int,
+        dir: String = "desc",
+        order: String = "uploaded",
+    ): PagedVideos {
         val q = query?.trim().orEmpty()
         val payload = buildJsonObject {
+            put("order", order)
             put("dir", dir)
-            put("sort", "date")
             put("page", page)
             if (q.isNotEmpty()) put("query", q)
         }.toString()
@@ -181,7 +192,7 @@ object GronkhApi {
      * Videothek-Abfrage (wie der /streams-Filter der Web-App): POST
      * /videos/search mit Sortierung, Zeitraum und Tag-Filter. Feldnamen
      * exakt aus dem Web-Bundle uebernommen:
-     *  - "order"  (created_at | title | episode | season | views | meta_length)
+     *  - "order"  (relevancy | title | episode | views | duration | uploaded)
      *  - "dir"    (desc | asc)
      *  - "after"/"before" nur PAARWEISE senden: alleiniges nach/before
      *    gibt HTTP 422 (Web-Verhalten identisch - beide isValid verausg.)
@@ -191,11 +202,14 @@ object GronkhApi {
      *    782 -> 678 Videos bei "Teilweise geschaut", 782 -> 765 bei
      *    "Komplett geschaut"); ganz ohne Session-Cookie bleiben sie
      *    wirkungslos, schaden aber nicht.
+     * "uploaded" ist die Datums-Sortierung; frueher gespeicherte Werte
+     * (created_at, meta_length, season) werden auf die aktuellen
+     * Server-Werte abgebildet, weil der Server sie sonst mit 422 ablehnt.
      * Ein leeres query-Feld wird - wie ueberall - komplett weggelassen.
      */
     suspend fun videothekSearch(
         page: Int,
-        order: String = "created_at",
+        order: String = "uploaded",
         dir: String = "desc",
         afterIso: String? = null,
         beforeIso: String? = null,
@@ -203,9 +217,15 @@ object GronkhApi {
         excludePartially: Boolean = false,
         excludeFully: Boolean = false,
     ): PagedVideos {
+        val serverOrder = when (order) {
+            "created_at" -> "uploaded"
+            "meta_length" -> "duration"
+            "season" -> "episode"
+            else -> order
+        }
         val payload = buildJsonObject {
             put("page", page)
-            put("order", order)
+            put("order", serverOrder)
             put("dir", dir)
             val range = !afterIso.isNullOrEmpty() && !beforeIso.isNullOrEmpty()
             if (range) {

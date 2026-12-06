@@ -53,22 +53,22 @@ import kotlinx.coroutines.launch
 
 /**
  * Dropdown-Optionen der Sortierung (wie auf den /streams der Web-App,
- * deren "order"-Feld): Triple(order, dir, Anzeigetext). "views" zeigt die
- * Web-App als "Aufrufe", "meta_length" als Videodauer.
+ * deren "order"-Feld): Triple(order, dir, Anzeigetext). Gueltige
+ * Server-Werte sind relevancy, title, episode, views, duration und
+ * uploaded ("uploaded" = Datum); die frueheren Werte created_at,
+ * meta_length und season lehnt das Backend inzwischen mit HTTP 422 ab.
  */
 private val SORT_OPTIONS = listOf(
-    Triple("created_at", "desc", "Neueste zuerst"),
-    Triple("created_at", "asc", "Aelteste zuerst"),
+    Triple("uploaded", "desc", "Neueste zuerst"),
+    Triple("uploaded", "asc", "Aelteste zuerst"),
     Triple("title", "desc", "Titel Z-A"),
     Triple("title", "asc", "Titel A-Z"),
     Triple("episode", "desc", "Episode hoechste zuerst"),
     Triple("episode", "asc", "Episode niedrigste zuerst"),
-    Triple("season", "desc", "Staffel hoechste zuerst"),
-    Triple("season", "asc", "Staffel niedrigste zuerst"),
     Triple("views", "desc", "Meiste Aufrufe zuerst"),
     Triple("views", "asc", "Wenigste Aufrufe zuerst"),
-    Triple("meta_length", "desc", "Laengste zuerst"),
-    Triple("meta_length", "asc", "Kuerzeste zuerst"),
+    Triple("duration", "desc", "Laengste zuerst"),
+    Triple("duration", "asc", "Kuerzeste zuerst"),
 )
 
 /**
@@ -83,7 +83,7 @@ fun VideothekScreen(
     onOpenVideo: (Video) -> Unit,
     returnFocusVideoUuid: String? = null,
 ) {
-    var order by rememberSaveable { mutableStateOf("created_at") }
+    var order by rememberSaveable { mutableStateOf("uploaded") }
     var dir by rememberSaveable { mutableStateOf("desc") }
     // "2026-06-14"-Teilstrings; leer = kein Filter. Zeitraum wirkt nur,
     // wenn VON und BIS gesetzt sind (Server nimmt einseitige Grenzen mit

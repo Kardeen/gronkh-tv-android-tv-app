@@ -37,7 +37,8 @@ app/src/main/java/dev/hans/gronkhtv/
 - **Kommentare nicht neu erfinden**: Stil der vorhandenen Kommentare beibehalten (Doku-Kommentare mit Erklärungen zu API-Quirks).
 - **API-Quirks nicht entfernen** — sie sind getestete Workarounds:
   - `POST`-Requests mit `Referer` werden vom Backend mit **HTTP 419** blockiert → nie Referer senden.
-  - `/videos/search`: leeres `query` (auch null/„") ⇒ HTTP 422 → Feld komplett weglassen, wenn leer.
+  - `/videos/search`: leeres `query` (auch null/„") ⇒ HTTP 422 → Feld komplett weglassen, wenn leer; mehr als 100 Zeichen ebenfalls 422.
+  - `/videos/search` sortiert über `order` + `dir`, nicht über `sort` (wird ignoriert). Gültige `order`-Werte: `relevancy`, `title`, `episode`, `views`, `duration`, `uploaded` (= Datum); alles andere ⇒ HTTP 422 „The selected order is invalid.".
   - Antworten sind gelegentlich HTML-Fehlerseiten statt JSON ⇒ `httpCall()` macht 3 Retry-Versuche. Retry-Logik beibehalten.
   - **Playback-URLs:** `urls.playlist` ist direkt die master-M3U8 (keine Manifest-Kette).
 - **Player:** `MimeTypes.APPLICATION_M3U8` explizit setzen (media3 1.11.1: `"application/x-mpegURL"`).
