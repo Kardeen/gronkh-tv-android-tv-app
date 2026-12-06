@@ -1,7 +1,13 @@
 package dev.hans.gronkhtv.data.update
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 /**
  * Ein Release-Asset aus der GitHub-API. `digest` liefert GitHub seit 2024 als
@@ -14,6 +20,15 @@ data class GhAsset(
     val size: Long,
     @SerialName("browser_download_url") val browserDownloadUrl: String,
     val digest: String? = null,
+)
+
+/** Wire-Format des GitHub-Release-Endpunkts (nur die benutzten Felder). */
+@Serializable
+private data class GhRelease(
+    @SerialName("tag_name") val tagName: String,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val body: String? = null,
+    val assets: List<GhAsset> = emptyList(),
 )
 
 /** Ein verfuegbares Update in der Form, die Controller und Overlay brauchen. */
@@ -29,9 +44,60 @@ data class AvailableUpdate(
 
 /**
  * Reine Release-Logik ohne Android-Abhaengigkeiten, damit sie sich als
- * JUnit-Test pruefen laesst. Die Netzabfrage kommt in Task 2 dazu.
+ * JUnit-Test pruefen laesst; `latestRelease` ist die einzige Netzstelle.
  */
 object UpdateApi {
+
+    /**
+     * Eigener Client fuer GitHub: kein CookieJar (die gronkh.tv-Anmeldung hat
+     * hier nichts zu suchen) und kein HTML-Retry der Haupt-API.
+     */
+    internal val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private const val LATEST_RELEASE_URL =
+        "https://api.github.com/repos/Kardeen/gronkh-tv-android-tv-app/releases/latest"
+
+    private const val USER_AGENT = "GronkhTVApp"
+
+    /**
+     * Fragt das neueste Release ab. Liefert `null` bei Netzfehlern,
+     * Rate-Limit, kaputtem JSON, fehlendem APK oder wenn die installierte
+     * Version bereits aktuell ist — Fehler bleiben bewusst still.
+     */
+    suspend fun latestRelease(installedVersion: String): AvailableUpdate? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = Request.Builder()
+                    .url(LATEST_RELEASE_URL)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", USER_AGENT)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val release = json.decodeFromString<GhRelease>(response.body.string())
+                    if (!isNewer(release.tagName, installedVersion)) return@use null
+                    val apk = pickApk(release.assets) ?: return@use null
+                    val version = parseVersion(release.tagName)?.joinToString(".")
+                        ?: return@use null
+                    AvailableUpdate(
+                        tag = release.tagName,
+                        version = version,
+                        changelog = trimChangelog(release.body.orEmpty()),
+                        apkUrl = apk.browserDownloadUrl,
+                        apkSize = apk.size,
+                        sha256 = parseDigest(apk.digest),
+                        releaseUrl = release.htmlUrl,
+                    )
+                }
+            }.getOrNull()
+        }
 
     /** Parst ein Semver-Tripel; `null`, wenn der Tag nicht numerisch ist. */
     fun parseVersion(version: String): List<Int>? {
