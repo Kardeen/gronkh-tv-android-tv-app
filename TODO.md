@@ -1,6 +1,6 @@
 # TODO / Übergabe — Videothek
 
-Stand: 23.10.2026 (Suchraster gepusht und Fire TV aktualisiert)
+Stand: 06.12.2026 (Sortier-/422-Fix verifiziert)
 
 ## Aktueller Git-Stand
 
@@ -30,8 +30,24 @@ Stand: 23.10.2026 (Suchraster gepusht und Fire TV aktualisiert)
 - `8c1aac7` — Suche: IME-Aktion schliesst Tastatur, Fokus auf erstes Video, Raster kompakter
 - Fire TV Stick `192.168.178.65:5555`: APK-Update installiert (nur Update, kein Hardware-Testlauf)
 - `8c7703c` — Suche/IME: Tastatur schliesst beim Verlassen des Feldes, adjustResize im Manifest
+- `23e82e2` — TODO/AGENTS: IME-Suchlauf-Fix dokumentiert
+- `6e064b4` — TODO: Such-IME und Rasterkorrekturen dokumentieren
+- `943ef4b` — App: Fokus und Karten aufraeumen
+- `40ebc90` — Videothek: Fokus auf Video wiederherstellen
+- `de28ce0` — Videokacheln: Mehr Kategorien zeigen
+- `940f3ca` — Bauen: rtk-Token-Sparer dokumentieren
+- `3c37b20` — API: Videos ueber `order` statt `sort` sortieren (Datum + 422)
 - Arbeitsbaum sauber; Build erfolgreich.
-- **Push-Status:** `8c1aac7`, `074c734` und die Übergabe-Commits sind auf `origin/main`.
+- **Push-Status:** alle Commits bis `3c37b20` sind auf `origin/main`.
+
+## Erledigt 06.12.2026 (API-Sortierung, AVD geprueft)
+
+- [x] „Alle Streams“ sortiert wieder nach Datum: `order=uploaded` statt `sort=date`
+      (Server ignoriert `sort`; API-Probe: 03.12.2026 → 27.11.2026 → …).
+- [x] „Aelteste zuerst“ stimmt ebenfalls (10.12.2014 → 26.12.2014 → …).
+- [x] Videothek laedt ohne 422: Default-Order `created_at` → `uploaded`,
+      `meta_length` → `duration`, `season` → `episode` (Server lehnt alte Werte ab).
+- [x] Suche mit „mine“ liefert live 6 Videos, kein 422.
 
 ## Erledigt (ohne Login getestet)
 
