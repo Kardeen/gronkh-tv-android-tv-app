@@ -183,6 +183,8 @@ git push origin v1.0.1
 - Keystore/Passwörter **nie** ins Repo oder in den Chat schreiben.
 - `android-actions/setup-android` muss **v4+** mit `packages: 'platform-tools'` sein —
   v3 verlangt das von Google entfernte Paket `tools` und bricht im CI ab.
+- Alle Actions sind auf **Commit-SHA** gepinnt (Tags sind beweglich); `.github/dependabot.yml`
+  aktualisiert sie wöchentlich per PR.
 
 ## Git / Commits
 
