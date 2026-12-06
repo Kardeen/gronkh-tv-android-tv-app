@@ -4,12 +4,14 @@ import dev.hans.gronkhtv.data.AuthStore
 import dev.hans.gronkhtv.data.CanPeekCookies
 import dev.hans.gronkhtv.data.model.Channel
 import dev.hans.gronkhtv.data.model.PagedCategories
+import dev.hans.gronkhtv.data.model.PagedCategoriesWire
 import dev.hans.gronkhtv.data.model.PagedVideos
 import dev.hans.gronkhtv.data.model.PagedWatched
 import dev.hans.gronkhtv.data.model.TagListResponse
 import dev.hans.gronkhtv.data.model.Video
 import dev.hans.gronkhtv.data.model.VideoListResponse
 import dev.hans.gronkhtv.data.model.VideoResponse
+import dev.hans.gronkhtv.data.model.toCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -260,6 +262,9 @@ object GronkhApi {
      * Kategorien-Suche; ohne query die Gesamtliste aller Kategorien
      * (paginiert, 20 pro Seite, alphabetisch sortiert).
      * Wie bei der Video-Suche ein leeres query-Feld weglassen.
+     * Die Antwort kommt verschachtelt (slug/Zaehler unter "meta",
+     * Cover unter "urls.cover" bzw. "game.cover.url") und wird hier
+     * auf das flache Category-Modell abgebildet.
      */
     suspend fun categorySearch(query: String?, page: Int): PagedCategories {
         val q = query?.trim().orEmpty()
@@ -268,7 +273,11 @@ object GronkhApi {
             if (q.isNotEmpty()) put("query", q)
         }.toString()
         val body = httpPostJson("$BASE/categories/search", payload)
-        return json.decodeFromString<PagedCategories>(body)
+        val wire = json.decodeFromString<PagedCategoriesWire>(body)
+        return PagedCategories(
+            data = wire.data.map { it.toCategory() },
+            meta = wire.meta,
+        )
     }
 
     /** Videos einer Kategorie (slug z. B. "3726-just-chatting"), paginiert. */

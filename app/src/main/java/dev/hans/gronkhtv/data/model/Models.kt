@@ -83,6 +83,8 @@ data class ChapterCategory(
 @Serializable
 data class CategoryUrls(
     val boxarts: Boxarts? = null,
+    /** Neuer Cover-Pfad der Kategorien-Suche (top-level, meist null). */
+    val cover: String? = null,
 )
 
 /** Kategorie aus /categories/search (Titel + Beschreibung werden gematcht). */
@@ -95,6 +97,54 @@ data class Category(
     @SerialName("videos_count") val videosCount: Int = 0,
     @SerialName("chapters_count") val chaptersCount: Int = 0,
     val urls: CategoryUrls = CategoryUrls(),
+)
+
+/**
+ * Antwortform von /categories/search: slug und Zaehler liegen inzwischen
+ * unter "meta" (frueher top-level), das Cover unter "urls.cover" bzw.
+ * "game.cover.url"; "urls.boxarts" gibt es nicht mehr. Die Wire-Typen
+ * werden in categorySearch auf das flache Category-Modell abgebildet.
+ */
+@Serializable
+data class CategoryMeta(
+    val slug: String = "",
+    @SerialName("videos_count") val videosCount: Int = 0,
+    @SerialName("chapters_count") val chaptersCount: Int = 0,
+)
+
+@Serializable
+data class CategoryCover(val url: String? = null)
+
+@Serializable
+data class CategoryGame(val cover: CategoryCover? = null)
+
+@Serializable
+data class CategoryWire(
+    val id: String = "",
+    val title: String = "",
+    val description: String? = null,
+    val meta: CategoryMeta = CategoryMeta(),
+    val urls: CategoryUrls = CategoryUrls(),
+    val game: CategoryGame? = null,
+)
+
+@Serializable
+data class PagedCategoriesWire(
+    val data: List<CategoryWire> = emptyList(),
+    val meta: PaginationMeta = PaginationMeta(),
+)
+
+fun CategoryWire.toCategory(): Category = Category(
+    id = id,
+    title = title,
+    slug = meta.slug,
+    description = description,
+    videosCount = meta.videosCount,
+    chaptersCount = meta.chaptersCount,
+    urls = CategoryUrls(
+        cover = urls.cover,
+        boxarts = urls.boxarts ?: Boxarts(lg = urls.cover ?: game?.cover?.url),
+    ),
 )
 
 @Serializable

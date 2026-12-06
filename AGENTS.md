@@ -39,6 +39,7 @@ app/src/main/java/dev/hans/gronkhtv/
   - `POST`-Requests mit `Referer` werden vom Backend mit **HTTP 419** blockiert → nie Referer senden.
   - `/videos/search`: leeres `query` (auch null/„") ⇒ HTTP 422 → Feld komplett weglassen, wenn leer; mehr als 100 Zeichen ebenfalls 422.
   - `/videos/search` sortiert über `order` + `dir`, nicht über `sort` (wird ignoriert). Gültige `order`-Werte: `relevancy`, `title`, `episode`, `views`, `duration`, `uploaded` (= Datum); alles andere ⇒ HTTP 422 „The selected order is invalid.".
+  - `/categories/search`: `slug`, `videos_count`, `chapters_count` stecken unter `meta` (nicht mehr top-level), Cover unter `urls.cover` bzw. `game.cover.url`; `urls.boxarts` gibt es nicht mehr. `categorySearch()` bildet das auf das flache `Category`-Modell ab.
   - Antworten sind gelegentlich HTML-Fehlerseiten statt JSON ⇒ `httpCall()` macht 3 Retry-Versuche. Retry-Logik beibehalten.
   - **Playback-URLs:** `urls.playlist` ist direkt die master-M3U8 (keine Manifest-Kette).
 - **Player:** `MimeTypes.APPLICATION_M3U8` explizit setzen (media3 1.11.1: `"application/x-mpegURL"`).
